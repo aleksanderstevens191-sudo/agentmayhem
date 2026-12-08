@@ -1493,6 +1493,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-task:webhook-delivery",
       tag: WS_METHODS.scheduledTasksGetWebhookDelivery,
     }),
+    agentPoolLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:agent-pool:live",
+      tag: WS_METHODS.agentPoolSubscribe,
+    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
@@ -1787,6 +1791,26 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.scheduledTasksRotateWebhookToken,
       scheduler: configScheduler,
       concurrency: configConcurrency,
+    }),
+    postToAgentPool: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:agent-pool:post",
+      tag: WS_METHODS.agentPoolPost,
+    }),
+    commentInAgentPool: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:agent-pool:comment",
+      tag: WS_METHODS.agentPoolComment,
+    }),
+    setAgentPoolSaved: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:agent-pool:set-saved",
+      tag: WS_METHODS.agentPoolSetSaved,
+    }),
+    deleteAgentPoolPost: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:agent-pool:delete-post",
+      tag: WS_METHODS.agentPoolDeletePost,
+    }),
+    setAgentPoolMember: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:agent-pool:set-member",
+      tag: WS_METHODS.agentPoolSetMember,
     }),
     createGuestShare: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:guest-share:create",

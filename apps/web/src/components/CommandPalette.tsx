@@ -65,6 +65,7 @@ import {
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
+  UsersIcon,
   FolderPlusIcon,
   MessageSquareDashedIcon,
   LinkIcon,
@@ -1734,6 +1735,16 @@ function OpenCommandPaletteDialog(props: {
   }
   const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;
 
+  actionItems.push({
+    kind: "action",
+    value: "action:agent-pool",
+    searchTerms: ["agent pool", "personal agent pool", "feed", "agents", "social", "posts"],
+    title: "Open Personal Agent Pool",
+    icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/agent-pool" });
+    },
+  });
   actionItems.push({
     kind: "action",
     value: "action:projects-overview",

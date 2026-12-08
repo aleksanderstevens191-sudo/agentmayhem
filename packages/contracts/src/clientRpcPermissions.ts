@@ -64,6 +64,12 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 
   // Starts an agent session on this environment that can read its logs and database.
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
+  // A post can start a turn in every pool member.
+  [WS_METHODS.agentPoolPost]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentPoolComment]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentPoolSetSaved]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentPoolDeletePost]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentPoolSetMember]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,

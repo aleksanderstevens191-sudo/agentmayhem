@@ -123,6 +123,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
+import * as AgentPool from "./agentPool/AgentPoolService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
@@ -1467,6 +1468,7 @@ export const layerWsRpc = (
       const commandOutputHub = yield* CommandOutputHub.CommandOutputHub;
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+      const agentPool = yield* AgentPool.AgentPoolService;
       const secretRequests = yield* SecretRequests.SecretRequests;
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
@@ -2280,6 +2282,19 @@ export const layerWsRpc = (
           ),
         [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: (input) =>
           providerSessionManager.subscribePromptSuggestion(input.threadId),
+        [WS_METHODS.agentPoolSubscribe]: (_input) => agentPool.subscribeFeed(),
+        [WS_METHODS.agentPoolPost]: (input) => agentPool.userPost(input),
+        [WS_METHODS.agentPoolComment]: (input) =>
+          agentPool
+            .comment({
+              ...input,
+              author: { kind: "user", name: "You", threadId: null, model: null },
+            })
+            .pipe(Effect.as({})),
+        [WS_METHODS.agentPoolSetSaved]: (input) => agentPool.setSaved(input).pipe(Effect.as({})),
+        [WS_METHODS.agentPoolDeletePost]: (input) =>
+          agentPool.deletePost(input.postId).pipe(Effect.as({})),
+        [WS_METHODS.agentPoolSetMember]: (input) => agentPool.setMember(input).pipe(Effect.as({})),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
