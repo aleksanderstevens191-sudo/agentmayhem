@@ -1,6 +1,6 @@
 name: AgentMayhem Mac app
 
-# Builds an ad-hoc signed Apple Silicon .dmg on GitHub's free macOS runners.
+# Builds ad-hoc signed Apple Silicon and Intel .dmgs on GitHub's free macOS runners.
 # Pushes to main replace the download and the update feed on the "mac-latest"
 # release; other branches only upload the .dmg as a run artifact.
 
@@ -45,41 +45,61 @@ jobs:
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
-          targets: aarch64-apple-darwin
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      # The x64 build runs its bytecode generation under Rosetta.
+      - name: Ensure Rosetta
+        shell: bash
+        run: |
+          if ! /usr/bin/arch -x86_64 /usr/bin/true; then
+            sudo /usr/sbin/softwareupdate --install-rosetta --agree-to-license
+          fi
 
       # GITHUB_REPOSITORY points the in-app updater at this repository's latest
       # release (mac-latest). Each run gets a higher version so installed apps
-      # see the new build as an update.
-      - name: Build .dmg
+      # see the new build as an update. Both arches share that version, and their
+      # updater manifests are merged so each app picks the zip for its own arch.
+      - name: Build .dmgs
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         shell: bash
         run: |
+          set -euo pipefail
           export T3CODE_DESKTOP_VERSION="0.1.$((1000 + GITHUB_RUN_NUMBER))"
-          vp run dist:desktop:dmg:arm64
+          T3CODE_DESKTOP_OUTPUT_DIR=release/arm64 vp run dist:desktop:dmg:arm64
+          T3CODE_DESKTOP_OUTPUT_DIR=release/x64 vp run dist:desktop:dmg:x64
+          node scripts/merge-update-manifests.ts --platform mac \
+            release/arm64/latest-mac.yml release/x64/latest-mac.yml release/latest-mac.yml
+          cat release/latest-mac.yml
 
       - name: Check the app is signed well enough to open
         shell: bash
         run: |
           set -euo pipefail
-          dmg="$(ls release/*.dmg | head -n 1)"
-          mount="$RUNNER_TEMP/agentmayhem-dmg"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
-          codesign --verify --deep --strict --verbose=2 "$mount/AgentMayhem.app"
-          test -f "$mount/AgentMayhem.app/Contents/Resources/app-update.yml"
-          hdiutil detach "$mount"
           mkdir -p "$RUNNER_TEMP/update"
-          cp "$dmg" "$RUNNER_TEMP/AgentMayhem-mac-arm64.dmg"
-          cp release/*.zip release/latest-mac.yml "$RUNNER_TEMP/update/"
-          cp release/*.zip.blockmap "$RUNNER_TEMP/update/" 2>/dev/null || true
+          for arch in arm64 x64; do
+            dmg="$(ls release/$arch/*.dmg | head -n 1)"
+            mount="$RUNNER_TEMP/agentmayhem-dmg-$arch"
+            hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+            codesign --verify --deep --strict --verbose=2 "$mount/AgentMayhem.app"
+            test -f "$mount/AgentMayhem.app/Contents/Resources/app-update.yml"
+            cpu="$arch"; [[ "$arch" == x64 ]] && cpu=x86_64
+            lipo -archs "$mount/AgentMayhem.app/Contents/MacOS/AgentMayhem" | grep -qw "$cpu"
+            hdiutil detach "$mount"
+            cp "$dmg" "$RUNNER_TEMP/AgentMayhem-mac-$arch.dmg"
+            cp release/$arch/*.zip "$RUNNER_TEMP/update/"
+            cp release/$arch/*.zip.blockmap "$RUNNER_TEMP/update/" 2>/dev/null || true
+          done
+          cp release/latest-mac.yml "$RUNNER_TEMP/update/"
           ls -l "$RUNNER_TEMP/update"
 
       - name: Upload run artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: AgentMayhem-mac-arm64
+          name: AgentMayhem-mac
           path: |
             ${{ runner.temp }}/AgentMayhem-mac-arm64.dmg
+            ${{ runner.temp }}/AgentMayhem-mac-x64.dmg
             ${{ runner.temp }}/update/latest-mac.yml
           if-no-files-found: error
           retention-days: 14
@@ -92,20 +112,20 @@ jobs:
         run: |
           set -euo pipefail
           tag=mac-latest
-          notes="Download AgentMayhem-mac-arm64.dmg, open it, and drag AgentMayhem into Applications. The first time, right-click AgentMayhem in Applications and choose Open. After that, AgentMayhem updates itself. Built from ${GITHUB_SHA::7}."
+          notes="Download AgentMayhem-mac-arm64.dmg (Apple chip Macs) or AgentMayhem-mac-x64.dmg (Intel Macs), open it, and drag AgentMayhem into Applications. The first time, right-click AgentMayhem in Applications and choose Open. After that, AgentMayhem updates itself. Built from ${GITHUB_SHA::7}."
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release edit "$tag" --notes "$notes"
           else
             gh release create "$tag" --target "$GITHUB_SHA" --title "AgentMayhem for Mac" --notes "$notes" --latest
           fi
-          gh release upload "$tag" "$RUNNER_TEMP/AgentMayhem-mac-arm64.dmg" --clobber
+          gh release upload "$tag" "$RUNNER_TEMP/AgentMayhem-mac-arm64.dmg" "$RUNNER_TEMP/AgentMayhem-mac-x64.dmg" --clobber
           # The update zip goes up before latest-mac.yml, which points apps at it.
           update="$RUNNER_TEMP/update"
           gh release upload "$tag" "$update"/*.zip* --clobber
           gh release upload "$tag" "$update/latest-mac.yml" --clobber
-          # Keep the last few zips: an app that saw an older update may download it later.
+          # Keep the last few zips per arch: an app that saw an older update may download it later.
           gh release view "$tag" --json assets \
-            --jq '[.assets[] | select(.name | endswith(".zip"))] | sort_by(.createdAt) | reverse | .[3:][].name' |
+            --jq '[.assets[] | select(.name | endswith(".zip"))] | sort_by(.createdAt) | reverse | .[6:][].name' |
             while read -r zip; do
               gh release delete-asset "$tag" "$zip" --yes
               gh release delete-asset "$tag" "$zip.blockmap" --yes || true
