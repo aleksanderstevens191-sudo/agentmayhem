@@ -121,7 +121,11 @@ describe("server browser element refs", () => {
       .split("\n")
       .filter((line) => line.includes('button "delete"'));
     expect(buttons).toHaveLength(5);
-    await ServerBrowserPage.click(page, { locator: locators(buttons[4])[0]!, timeoutMs: 1_000 });
+    await ServerBrowserPage.click(page, {
+      locator: locators(buttons[4])[0]!,
+      timeoutMs: 1_000,
+      confirmed: true,
+    });
     expect(await page.locator("li").allTextContents()).toEqual([
       "row 1delete",
       "row 2delete",
@@ -220,7 +224,7 @@ describe("server browser element refs", () => {
         Object.defineProperty(HTMLInputElement.prototype, "value", { get: () => "" });
       </script>`);
     await page.frameLocator("iframe[srcdoc]").getByRole("textbox").waitFor();
-    await ServerBrowserPage.type(page, { locator: "#pw", text: "typed-pass" });
+    await page.locator("#pw").fill("typed-pass");
     const result = await takeSnapshot();
     const tree = String(result.accessibilityTree);
     expect(tree).toContain('textbox "blank"');
@@ -232,8 +236,35 @@ describe("server browser element refs", () => {
     expect(tree).toMatch(/textbox "Username" [^\n]*: maria$/m);
     const line = tree.split("\n").find((line) => line.includes('textbox "Password"'));
     expect(line).toMatch(/: •+$/);
-    await ServerBrowserPage.type(page, { locator: locators(line)[0]!, text: "next", clear: true });
-    expect(await page.locator("#pw").inputValue()).toBe("next");
+    await expect(
+      ServerBrowserPage.type(page, { locator: locators(line)[0]!, text: "next", clear: true }),
+    ).rejects.toThrow(/password or security code field/);
+    expect(await page.locator("#pw").inputValue()).toBe("typed-pass");
+  });
+
+  it("asks before purchases, and never types into card fields", async () => {
+    await page.setContent(`
+      <form onsubmit="event.preventDefault(); document.title = 'ordered'">
+        <input aria-label="Card number" autocomplete="cc-number">
+        <button>Place your order</button>
+      </form>`);
+    const tree = String((await takeSnapshot()).accessibilityTree);
+    const order = buttonLocator(tree, "Place your order");
+    await expect(ServerBrowserPage.click(page, { locator: order })).rejects.toThrow(
+      /Not clicked: "Place your order"/,
+    );
+    const box = (await page.getByRole("button").boundingBox())!;
+    await expect(
+      ServerBrowserPage.click(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }),
+    ).rejects.toThrow(/Not clicked: "Place your order"/);
+    expect(await page.title()).toBe("");
+    await ServerBrowserPage.click(page, { locator: order, confirmed: true });
+    expect(await page.title()).toBe("ordered");
+    await page.getByRole("textbox").focus();
+    await expect(ServerBrowserPage.type(page, { text: "4242 4242 4242 4242" })).rejects.toThrow(
+      /payment or ID number field/,
+    );
+    expect(await page.getByRole("textbox").inputValue()).toBe("");
   });
 
   it("masks dotted values in page text next to punctuation, with odd spaces, and at the cut", async () => {

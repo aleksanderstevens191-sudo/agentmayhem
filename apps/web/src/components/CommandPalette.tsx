@@ -70,6 +70,7 @@ import {
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
+  OctagonXIcon,
   PaletteIcon,
   RotateCcwIcon,
   SettingsIcon,
@@ -143,6 +144,7 @@ import {
   useEnvironmentThreadRefs,
   useProjects,
   useServerConfigs,
+  useThreadShells,
   useVisibleThreadShells,
   waitForProject,
 } from "../state/entities";
@@ -468,6 +470,7 @@ function OpenCommandPaletteDialog(props: {
   const startProjectClone = useAtomCommand(sourceControlEnvironment.startProjectClone, {
     reportFailure: false,
   });
+  const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
   const stopThreadSession = useAtomCommand(threadEnvironment.stopSession, {
     reportFailure: false,
   });
@@ -515,6 +518,8 @@ function OpenCommandPaletteDialog(props: {
   };
   // Side chats and subagents open inside their parent, so opening a project never lands on one.
   const threads = useVisibleThreadShells().filter((thread) => !isSidebarHiddenThread(thread));
+  // Hidden and worker threads count too: a kill switch has to reach every agent.
+  const allThreads = useThreadShells();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
@@ -1668,6 +1673,34 @@ function OpenCommandPaletteDialog(props: {
       );
     },
   });
+
+  const workingThreads = allThreads.filter(
+    (thread) =>
+      thread.runtime !== null &&
+      ["queued", "starting", "running", "waiting"].includes(thread.runtime.status),
+  );
+  if (workingThreads.length > 0) {
+    actionItems.push({
+      kind: "action",
+      value: "action:stop-all-agents",
+      searchTerms: ["stop", "all", "agents", "kill", "cancel", "interrupt", "cursors", "browser"],
+      title: `Stop all agents (${workingThreads.length} working)`,
+      icon: <OctagonXIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const results = await Promise.all(
+          workingThreads.map((thread) =>
+            interruptTurn({ environmentId: thread.environmentId, input: { threadId: thread.id } }),
+          ),
+        );
+        const failed = results.filter((result) => result._tag === "Failure").length;
+        toastManager.add(
+          failed === 0
+            ? { type: "success", title: `Stopped ${results.length} agents` }
+            : { type: "error", title: `Could not stop ${failed} of ${results.length} agents` },
+        );
+      },
+    });
+  }
 
   actionItems.push({
     kind: "action",

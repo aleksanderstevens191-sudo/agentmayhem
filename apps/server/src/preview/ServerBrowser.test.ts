@@ -41,6 +41,7 @@ import * as DesktopChannel from "./DesktopBrowserChannel.ts";
 import * as Manager from "./Manager.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 
 vi.mock("./ServerBrowserContexts.ts", () => ({
@@ -435,6 +436,7 @@ const asSession = (providerSessionId: string) => ({
 });
 const dependencies = Layer.mergeAll(
   Broker.layer,
+  ServerSettings.layerTest({ browserAgentBlockedSites: ["blocked.example"] }),
   Manager.layer,
   Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(scope.environmentId),
@@ -607,6 +609,34 @@ it.live("tells the desktop once per thread when its agent turns start and end", 
     expect(yield* Queue.take(turns)).toEqual([threadId, false]);
     expect(yield* Queue.size(turns)).toBe(0);
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("refuses to open or navigate to a site the user blocked for agents", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const opened = yield* broker
+        .invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "https://www.blocked.example/login", reuseExistingTab: false, show: false },
+        })
+        .pipe(Effect.flip);
+      const navigated = yield* broker
+        .invoke<PreviewAutomationStatus>({
+          scope,
+          tabId,
+          operation: "navigate",
+          input: { url: "https://pay.blocked.example/" },
+        })
+        .pipe(Effect.flip);
+      for (const error of [opened, navigated]) {
+        expect(error._tag).toBe("PreviewAutomationExecutionError");
+        expect(error.message).toContain("blocked.example is on the user's blocked sites list");
+      }
+      expect(contexts.flatMap((context) => context.page.goto.mock.calls)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layer)),
 );
 
 it.live("preview_open reports its navigation timeout instead of the request budget", () =>

@@ -5,16 +5,21 @@ import { useEffect, useState } from "react";
 import { useBrowserPointerStore } from "~/browser/browserPointerStore";
 import { useBrowserSurfaceStore } from "~/browser/browserSurfaceStore";
 
-import { agentBrowserCursorOpacity, type BrowserController } from "./agentBrowserCursorLogic";
+import {
+  agentBrowserCursorOpacity,
+  agentCursorHue,
+  type BrowserController,
+} from "./agentBrowserCursorLogic";
 
 const CURSOR_ACTIVE_MS = 700;
 
 export function AgentBrowserCursor(props: {
+  readonly threadId: string;
   readonly tabId: string;
   readonly zoomFactor: number;
   readonly controller: BrowserController;
 }) {
-  const { tabId, zoomFactor, controller } = props;
+  const { threadId, tabId, zoomFactor, controller } = props;
   const event = useBrowserPointerStore((state) => state.byTabId[tabId] ?? null);
   const content = useBrowserSurfaceStore((state) => state.byTabId[tabId]?.content ?? null);
 
@@ -22,6 +27,7 @@ export function AgentBrowserCursor(props: {
 
   return (
     <AgentBrowserCursorEvent
+      threadId={threadId}
       event={event}
       content={content}
       zoomFactor={zoomFactor}
@@ -31,6 +37,7 @@ export function AgentBrowserCursor(props: {
 }
 
 function AgentBrowserCursorEvent(props: {
+  readonly threadId: string;
   readonly event: DesktopPreviewPointerEvent;
   readonly content: {
     readonly x: number;
@@ -42,10 +49,11 @@ function AgentBrowserCursorEvent(props: {
   readonly zoomFactor: number;
   readonly controller: BrowserController;
 }) {
-  const { event, content, zoomFactor, controller } = props;
+  const { threadId, event, content, zoomFactor, controller } = props;
   const scale = zoomFactor * (content?.scale ?? 1);
   return (
     <AgentCursorMark
+      threadId={threadId}
       phase={event.phase}
       sequence={event.sequence}
       left={event.x * scale + (content?.x ?? 0) - (content?.scrollLeft ?? 0)}
@@ -56,13 +64,15 @@ function AgentBrowserCursorEvent(props: {
 }
 
 export function AgentCursorMark(props: {
+  readonly threadId: string;
   readonly phase: "move" | "click";
   readonly sequence: number;
   readonly left: number;
   readonly top: number;
   readonly controller: BrowserController;
 }) {
-  const { phase, sequence, left, top, controller } = props;
+  const { threadId, phase, sequence, left, top, controller } = props;
+  const color = `hsl(${agentCursorHue(threadId)} 85% 50%)`;
   const [inactiveSequence, setInactiveSequence] = useState<number | null>(null);
   const active = inactiveSequence !== sequence;
 
@@ -85,10 +95,14 @@ export function AgentCursorMark(props: {
       {phase === "click" ? (
         <span
           key={sequence}
-          className="absolute left-0.5 top-0.5 size-4 animate-status-ping rounded-full bg-primary/25 motion-reduce:animate-none"
+          className="absolute left-0.5 top-0.5 size-4 animate-status-ping rounded-full opacity-25 motion-reduce:animate-none"
+          style={{ backgroundColor: color }}
         />
       ) : null}
-      <MousePointer2 className="relative size-5 -translate-x-0.5 -translate-y-0.5 fill-background stroke-2 text-primary drop-shadow-sm" />
+      <MousePointer2
+        className="relative size-5 -translate-x-0.5 -translate-y-0.5 stroke-2 text-background drop-shadow-sm"
+        style={{ fill: color }}
+      />
     </div>
   );
 }
