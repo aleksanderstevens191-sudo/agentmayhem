@@ -263,6 +263,13 @@ describe("tailscale", () => {
     // Serve alone stays on the tailnet; a funnel to another server is not ours.
     assert.isNull(parseTailscaleFunnelUrl(funnel("http://127.0.0.1:3773", false), target));
     assert.isNull(parseTailscaleFunnelUrl(funnel("http://127.0.0.1:3774", true), target));
+    // A funnel on another port is not one `disableTailscaleFunnel` can turn off.
+    assert.isNull(
+      parseTailscaleFunnelUrl(
+        funnel("http://127.0.0.1:3773", true).replaceAll("ts.net:443", "ts.net:8443"),
+        target,
+      ),
+    );
     assert.isNull(parseTailscaleFunnelUrl("null", target));
     assert.isUndefined(parseTailscaleFunnelUrl("not json", target));
   });

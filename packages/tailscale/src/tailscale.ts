@@ -799,7 +799,9 @@ export const probeTailscaleHttpsEndpoint = Effect.fn("tailscale.probeTailscaleHt
   Effect.orElseSucceed(() => false),
 );
 
-/** Funnel serves the public internet only on these ports. */
+const urlHost = (host: string) => (host.includes(":") ? `[${host}]` : host);
+
+/** Funnel serves the public internet on 443, 8443 or 10000; this server uses 443. */
 export const TAILSCALE_FUNNEL_PORT = 443;
 // `tailscale funnel` asks the tailnet admin to allow HTTPS and Funnel at such a page, then waits.
 const TAILSCALE_APPROVAL_URL = /https:\/\/login\.tailscale\.com\/\S+/u;
@@ -824,15 +826,14 @@ export const parseTailscaleFunnelUrl = (
   const status = decodeTailscaleServeStatusJson(rawServeStatusJson);
   if (Option.isNone(status)) return undefined;
   const allowed = status.value?.AllowFunnel ?? {};
+  // Only the port `ensureTailscaleFunnel` publishes on, which `disableTailscaleFunnel` turns off.
   for (const [hostPort, site] of Object.entries(status.value?.Web ?? {})) {
+    const separator = hostPort.lastIndexOf(":");
+    if (Number(hostPort.slice(separator + 1)) !== TAILSCALE_FUNNEL_PORT) continue;
     const proxy = site.Handlers?.["/"]?.Proxy;
     if (allowed[hostPort] !== true || proxy === undefined) continue;
     if (reachesTarget(expandProxy(proxy), target) === undefined) continue;
-    const separator = hostPort.lastIndexOf(":");
-    const port = Number(hostPort.slice(separator + 1));
-    const url = new URL(`https://${hostPort.slice(0, separator)}`);
-    if (port !== DEFAULT_TAILSCALE_SERVE_PORT) url.port = String(port);
-    return url.origin;
+    return new URL(`https://${hostPort.slice(0, separator)}`).origin;
   }
   return null;
 };
@@ -866,7 +867,7 @@ export const ensureTailscaleFunnel = Effect.fn("tailscale.ensureTailscaleFunnel"
       "funnel",
       "--bg",
       `--https=${TAILSCALE_FUNNEL_PORT}`,
-      `http://${input.localHost ?? "127.0.0.1"}:${input.localPort}`,
+      `http://${urlHost(input.localHost ?? "127.0.0.1")}:${input.localPort}`,
     ];
     const commandContext = {
       executable,

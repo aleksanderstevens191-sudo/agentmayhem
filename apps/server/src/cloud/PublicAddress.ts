@@ -16,6 +16,8 @@ import * as Layer from "effect/Layer";
 import { HttpServer } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
+import * as ManagedLimits from "../policy/managedLimits.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { loopbackUrlHostForAddress } from "../startupAccess.ts";
 
 /**
@@ -45,6 +47,7 @@ const unavailable = (
 
 const make = Effect.gen(function* () {
   const httpServer = yield* HttpServer.HttpServer;
+  const policy = yield* ManagedPolicy.ManagedPolicy;
   const context = Context.make(
     ChildProcessSpawner.ChildProcessSpawner,
     yield* ChildProcessSpawner.ChildProcessSpawner,
@@ -95,6 +98,10 @@ const make = Effect.gen(function* () {
     const current = yield* read;
     if (enabled) {
       if (current.status === "on") return current;
+      // Funnel is a way in for remote clients, which the organization's policy can rule out.
+      if (!ManagedLimits.allowsRemoteClients(policy)) {
+        return { status: "unavailable", reason: "policy" } satisfies EnvironmentPublicAddress;
+      }
       return yield* turnOn(target).pipe(
         Effect.catch((error) => Effect.succeed(unavailable(error))),
         Effect.provideContext(context),

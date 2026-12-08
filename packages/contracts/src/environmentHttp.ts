@@ -475,7 +475,7 @@ export const EnvironmentPublicAddress = Schema.Union([
   Schema.Struct({ status: Schema.Literal("approve"), url: Schema.String }),
   Schema.Struct({
     status: Schema.Literal("unavailable"),
-    reason: Schema.Literals(["not-installed", "signed-out", "failed"]),
+    reason: Schema.Literals(["not-installed", "signed-out", "policy", "failed"]),
   }),
 ]);
 export type EnvironmentPublicAddress = typeof EnvironmentPublicAddress.Type;

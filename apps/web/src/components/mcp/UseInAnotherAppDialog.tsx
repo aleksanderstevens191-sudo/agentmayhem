@@ -671,6 +671,11 @@ function PublicAddressScreen({
             {checkAgain}
           </div>
         </GateMessage>
+      ) : state.reason === "policy" ? (
+        <GateMessage
+          title="Your organization keeps this computer private"
+          lines={["Its policy does not allow apps on other computers to connect here."]}
+        />
       ) : state.reason === "signed-out" ? (
         <GateMessage
           title="Sign in to Tailscale"
