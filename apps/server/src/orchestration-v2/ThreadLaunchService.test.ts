@@ -131,6 +131,7 @@ interface HarnessOptions {
   readonly runSetup?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
   readonly generateTitle?: TextGeneration.TextGeneration["Service"]["generateThreadTitle"];
   readonly generateBranchName?: TextGeneration.TextGeneration["Service"]["generateBranchName"];
+  readonly generateModelChoice?: TextGeneration.TextGeneration["Service"]["generateModelChoice"];
   readonly serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly getLaunchSettings?: ServerSettings.ServerSettingsService["Service"]["getSettings"];
   readonly providers?: ReadonlyArray<ServerProvider>;
@@ -181,6 +182,9 @@ function makeHarness(options: HarnessOptions = {}) {
   const generateThreadTitle = vi.fn(
     options.generateTitle ?? (() => Effect.succeed({ title: "Generated title" })),
   );
+  const generateModelChoice = vi.fn(
+    options.generateModelChoice ?? (() => Effect.die("Auto is off in this test")),
+  );
   const layerExternalServices = Layer.mergeAll(
     WorktreeSetupTracker.layer,
     Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({ get: () => Effect.succeed(null) }),
@@ -228,6 +232,7 @@ function makeHarness(options: HarnessOptions = {}) {
     Layer.mock(TextGeneration.TextGeneration)({
       generateThreadTitle,
       generateBranchName,
+      generateModelChoice,
     }),
     layerServerSettings,
     ProviderRegistryMock.layer(options.providers),
@@ -304,6 +309,7 @@ function makeHarness(options: HarnessOptions = {}) {
     renameBranch,
     generateBranchName,
     generateThreadTitle,
+    generateModelChoice,
     runSetup,
     closeTerminal,
   };
@@ -508,6 +514,65 @@ it.effect("runs a thread-bound automation on the provider the thread uses now", 
     assert.deepStrictEqual(run?.modelSelection, claudeModelSelection);
     assert.deepStrictEqual(projection.thread.modelSelection, claudeModelSelection);
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
+});
+
+it.effect("Auto launches on the picked model and effort, and a retry keeps it", () => {
+  const claudeProvider: ServerProvider = {
+    instanceId: claudeModelSelection.instanceId,
+    driver: ProviderDriverKind.make("claudeAgent"),
+    enabled: true,
+    installed: true,
+    version: "1.0.0",
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-12-08T00:00:00.000Z",
+    models: [
+      {
+        slug: claudeModelSelection.model,
+        name: "Claude Opus 5.5",
+        isCustom: false,
+        capabilities: {
+          optionDescriptors: [
+            {
+              id: "effort",
+              label: "Effort",
+              type: "select",
+              options: [
+                { id: "low", label: "Low" },
+                { id: "high", label: "High" },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+    slashCommands: [],
+    skills: [],
+  };
+  const harness = makeHarness({
+    adapters: [adapter, claudeAdapter],
+    providers: [claudeProvider],
+    generateModelChoice: () => Effect.succeed({ model: "1", effort: "high" }),
+  });
+  const picked = { ...claudeModelSelection, options: [{ id: "effort", value: "high" }] };
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const input = {
+      ...launchInput({
+        command: "command:launch:auto",
+        thread: "thread:launch:auto",
+        message: "Plan a large refactor",
+      }),
+      autoModel: true,
+    };
+    const first = yield* launches.launch(input);
+    assert.deepStrictEqual(first.projection.thread.modelSelection, picked);
+
+    const retry = yield* launches.launch(input);
+    assert.isTrue(retry.resumed);
+    assert.deepStrictEqual(retry.projection.thread.modelSelection, picked);
+    assert.equal(harness.generateModelChoice.mock.calls.length, 1);
+  }).pipe(Effect.provide(harness.layer));
 });
 
 it.effect("retains automation and sender attribution while a message waits in the queue", () => {

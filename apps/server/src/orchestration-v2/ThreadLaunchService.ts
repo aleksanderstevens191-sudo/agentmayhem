@@ -1039,10 +1039,18 @@ const make = Effect.gen(function* () {
   const withAutoModel = Effect.fn("ThreadLaunchService.withAutoModel")(function* (
     request: ThreadLaunchInput,
   ) {
-    const message = request.initialMessage?.text.trim() ?? "";
-    if (message === "" || Option.isSome(yield* readReceipt(request, request.commandId))) {
-      return request;
+    const receipt = yield* readReceipt(request, request.commandId);
+    if (Option.isSome(receipt)) {
+      // A retried launch keeps the model Auto already gave its thread.
+      const threadId =
+        receipt.value.status === "accepted" && receipt.value.commandType === "thread.create"
+          ? receipt.value.threadId
+          : undefined;
+      const shell = threadId ? yield* threads.getThreadShell(threadId) : null;
+      return shell === null ? request : { ...request, modelSelection: shell.modelSelection };
     }
+    const message = request.initialMessage?.text.trim() ?? "";
+    if (message === "") return request;
     const project = yield* projects.getById(request.projectId);
     if (Option.isNone(project)) return request;
     const rawSettings = yield* serverSettings.getSettings;
@@ -1062,6 +1070,7 @@ const make = Effect.gen(function* () {
       cwd: project.value.workspaceRoot,
       prompt: buildAutoModelPrompt(message, candidates),
       modelSelection: settings.textGenerationModelSelection,
+      projectId: request.projectId,
     });
     const chosen = resolveAutoModelReply(reply, candidates);
     return chosen === null ? request : { ...request, modelSelection: chosen };

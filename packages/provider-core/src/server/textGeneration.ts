@@ -119,6 +119,7 @@ export interface ModelChoiceGenerationInput {
   cwd: string;
   prompt: string;
   modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
 }
 
 export interface ModelChoiceGenerationResult {

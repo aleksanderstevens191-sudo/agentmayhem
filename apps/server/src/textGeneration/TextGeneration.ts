@@ -208,7 +208,7 @@ export const make = Effect.gen(function* () {
       return generate(
         "generateModelChoice",
         input.modelSelection,
-        null,
+        input.projectId,
         (service, modelSelection) => service.generateModelChoice({ ...input, modelSelection }),
       );
     }),
