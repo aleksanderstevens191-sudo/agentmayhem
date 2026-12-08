@@ -78,6 +78,7 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageLimitsSection } from "./UsageLimits";
+import { AccountUsageBrowser } from "./ThreadUsage";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
@@ -517,11 +518,34 @@ export function UsagePage() {
                   : `Select an environment to see ${showingLimits ? "limits" : "usage"}.`}
               </p>
             ) : showingLimits ? (
-              <UsageLimitsSection
-                selectedEnvironmentIds={selectedEnvironmentIds}
-                hiddenProviders={hiddenProviders}
-                now={limitsNow}
-              />
+              <div className="flex flex-col gap-8">
+                <UsageLimitsSection
+                  selectedEnvironmentIds={selectedEnvironmentIds}
+                  hiddenProviders={hiddenProviders}
+                  now={limitsNow}
+                />
+                {[...presentationsWithProviders].flatMap(([id, presentation]) =>
+                  (selectedEnvironmentIds === null || selectedEnvironmentIds.has(id)) &&
+                  presentation.serverConfig !== null ? (
+                    <section key={id} className="flex flex-col gap-3">
+                      <h2 className="text-sm font-medium">
+                        Usage by account
+                        {selectedEnvironments.length > 1
+                          ? ` · ${presentation.entry.target.label}`
+                          : null}
+                      </h2>
+                      <AccountUsageBrowser
+                        environmentId={id}
+                        providers={presentation.serverConfig.providers}
+                        currentInstanceId={null}
+                        threadLimit={null}
+                      />
+                    </section>
+                  ) : (
+                    []
+                  ),
+                )}
+              </div>
             ) : shown === null ? (
               <UsageSkeleton />
             ) : !canReadDiagnostics ? (

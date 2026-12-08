@@ -210,6 +210,8 @@ import {
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { ComposerUsageRing } from "./ComposerUsageRing";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -420,6 +422,9 @@ export interface ChatComposerProps {
   lockedProvider: ProviderDriverKind | null;
   providerStatuses: ServerProvider[];
   providerCatalogKnown: boolean;
+  /** Feeds the context circle; the instance picks which account its usage popover opens on. */
+  contextWindow: ContextWindowSnapshot | null;
+  activeProviderInstanceId: ProviderInstanceId | null;
   activeProjectDefaultModelSelection: ModelSelection | null | undefined;
   activeThreadModelSelection: ModelSelection | null | undefined;
   reportedModelSelection?: ModelSelection | null;
@@ -3722,6 +3727,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                   >
+                    {dictationTakesFooter ? null : (
+                      <ComposerUsageRing
+                        environmentId={environmentId}
+                        providers={providerStatuses}
+                        currentInstanceId={props.activeProviderInstanceId}
+                        contextWindow={props.contextWindow}
+                      />
+                    )}
                     {speechInput.available ? (
                       <>
                         <ComposerSpeechRecordingPill

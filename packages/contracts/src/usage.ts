@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { ForwardCompatibleArray, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  ForwardCompatibleArray,
+  NonNegativeInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 
 /** Bump for incompatible UsageSummary changes; skipped unknown array variants need no bump. */
 export const USAGE_CONTRACT_VERSION = 6 as const;
@@ -165,3 +171,22 @@ export class UsageReadError extends Schema.TaggedError<UsageReadError>()("UsageR
     return `Usage read failed (${this.reason}): ${this.detail}`;
   }
 }
+
+export const ThreadTokenTotalsInput = Schema.Struct({
+  /** ISO time; turns completed before it are left out. Omit for all time. */
+  sinceTime: Schema.optional(TrimmedNonEmptyString),
+});
+export type ThreadTokenTotalsInput = typeof ThreadTokenTotalsInput.Type;
+
+/** Tokens each thread spent per provider instance, from providers that report per-turn totals. */
+export const ThreadTokenTotals = Schema.Struct({
+  readAt: Schema.String,
+  entries: ForwardCompatibleArray(
+    Schema.Struct({
+      threadId: ThreadId,
+      providerInstanceId: ProviderInstanceId,
+      tokens: NonNegativeInt,
+    }),
+  ),
+});
+export type ThreadTokenTotals = typeof ThreadTokenTotals.Type;
