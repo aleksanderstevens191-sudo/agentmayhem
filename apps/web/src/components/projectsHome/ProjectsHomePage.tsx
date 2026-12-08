@@ -260,7 +260,7 @@ function StartProjectChat({ group }: { readonly group: SidebarProjectSnapshot })
   const [sending, setSending] = useState(false);
   const modelSelection = scheduledTaskDefaultModel(
     settings,
-    null,
+    group,
     providerInstanceEntriesFor(providers, settings, group.id),
   );
   // The coordinator starts workers without stopping to ask, as a scheduled task does.
