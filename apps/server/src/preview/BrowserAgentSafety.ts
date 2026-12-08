@@ -95,21 +95,21 @@ export const blockedSiteMessage = (site: string) =>
   `Refused: ${site} is on the user's blocked sites list for agents (Settings → Browser). Tell the user, and do not try to reach it another way.`;
 
 /**
- * Whether `threadId` may start driving another browser. A thread already driving one keeps going;
- * otherwise it may start only while fewer than the limit of other threads drive one in a turn.
+ * Claims a cursor slot for `threadId`, first come first served, until its turn ends.
+ * Slots of threads no longer in a turn are freed first. Returns false when all are taken.
  */
-export const cursorLimitReached = (input: {
+export const claimCursorSlot = (input: {
+  readonly slots: Set<string>;
   readonly threadId: string;
-  readonly agentTabThreadIds: Iterable<string>;
   readonly activeTurnThreadIds: ReadonlySet<string>;
   readonly limit?: number;
 }): boolean => {
-  const cursors = new Set<string>();
-  for (const threadId of input.agentTabThreadIds) {
-    if (threadId === input.threadId) return false;
-    if (input.activeTurnThreadIds.has(threadId)) cursors.add(threadId);
-  }
-  return cursors.size >= (input.limit ?? BROWSER_CURSOR_LIMIT);
+  if (input.slots.has(input.threadId)) return true;
+  for (const threadId of input.slots)
+    if (!input.activeTurnThreadIds.has(threadId)) input.slots.delete(threadId);
+  if (input.slots.size >= (input.limit ?? BROWSER_CURSOR_LIMIT)) return false;
+  input.slots.add(input.threadId);
+  return true;
 };
 
 export const cursorLimitMessage = (limit = BROWSER_CURSOR_LIMIT) =>

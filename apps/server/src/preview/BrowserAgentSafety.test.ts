@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   blockedSiteFor,
-  cursorLimitReached,
+  claimCursorSlot,
   secretFieldKind,
   sensitiveClickKind,
 } from "./BrowserAgentSafety.ts";
@@ -64,36 +64,26 @@ describe("blockedSiteFor", () => {
   });
 });
 
-describe("cursorLimitReached", () => {
+describe("claimCursorSlot", () => {
   const busy = Array.from({ length: 10 }, (_, index) => `thread-${index}`);
 
-  it("refuses an eleventh thread while ten drive browsers in a turn", () => {
-    expect(
-      cursorLimitReached({
-        threadId: "new",
-        agentTabThreadIds: [...busy, busy[0]!],
-        activeTurnThreadIds: new Set(busy),
-      }),
-    ).toBe(true);
+  it("hands out ten slots first come first served, and keeps a thread's own slot", () => {
+    const slots = new Set<string>();
+    const active = new Set([...busy, "late"]);
+    for (const threadId of busy) {
+      expect(claimCursorSlot({ slots, threadId, activeTurnThreadIds: active })).toBe(true);
+    }
+    expect(claimCursorSlot({ slots, threadId: "late", activeTurnThreadIds: active })).toBe(false);
+    expect(claimCursorSlot({ slots, threadId: "thread-3", activeTurnThreadIds: active })).toBe(
+      true,
+    );
+    expect(slots.size).toBe(10);
   });
 
-  it("lets a thread that already drives a browser open more tabs", () => {
-    expect(
-      cursorLimitReached({
-        threadId: "thread-3",
-        agentTabThreadIds: busy,
-        activeTurnThreadIds: new Set(busy),
-      }),
-    ).toBe(false);
-  });
-
-  it("does not count tabs whose threads have finished their turn", () => {
-    expect(
-      cursorLimitReached({
-        threadId: "new",
-        agentTabThreadIds: busy,
-        activeTurnThreadIds: new Set(busy.slice(1)),
-      }),
-    ).toBe(false);
+  it("frees the slots of threads whose turn ended", () => {
+    const slots = new Set(busy);
+    const active = new Set([...busy.slice(1), "late"]);
+    expect(claimCursorSlot({ slots, threadId: "late", activeTurnThreadIds: active })).toBe(true);
+    expect(slots.has("thread-0")).toBe(false);
   });
 });

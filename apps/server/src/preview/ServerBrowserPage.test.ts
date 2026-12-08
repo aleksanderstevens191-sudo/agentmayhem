@@ -258,6 +258,15 @@ describe("server browser element refs", () => {
       ServerBrowserPage.click(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }),
     ).rejects.toThrow(/Not clicked: "Place your order"/);
     expect(await page.title()).toBe("");
+    await page.getByRole("textbox").focus();
+    await expect(ServerBrowserPage.press(page, { key: "Enter" })).rejects.toThrow(
+      /Not clicked: "Place your order"/,
+    );
+    await page.getByRole("button").focus();
+    await expect(ServerBrowserPage.press(page, { key: "Space" })).rejects.toThrow(
+      /Not clicked: "Place your order"/,
+    );
+    expect(await page.title()).toBe("");
     await ServerBrowserPage.click(page, { locator: order, confirmed: true });
     expect(await page.title()).toBe("ordered");
     await page.getByRole("textbox").focus();

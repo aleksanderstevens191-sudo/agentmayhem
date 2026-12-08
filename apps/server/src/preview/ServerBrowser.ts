@@ -546,6 +546,7 @@ const make = Effect.gen(function* () {
 
   const tabs = new Map<string, ServerTab>();
   const activeTurnThreads = new Set<string>();
+  const cursorSlots = new Set<string>();
   const pendingTabs = new Map<
     string,
     { readonly agentId: string | null; promise?: Promise<ServerTab> }
@@ -2226,15 +2227,14 @@ const make = Effect.gen(function* () {
     if (site !== null) throw ServerBrowserPage.refused(BrowserAgentSafety.blockedSiteMessage(site));
   };
 
+  // Claimed synchronously, before any await, so concurrent opens can't all pass the check.
   const assertCursorAvailable = (threadId: string) => {
-    const reached = BrowserAgentSafety.cursorLimitReached({
+    const claimed = BrowserAgentSafety.claimCursorSlot({
+      slots: cursorSlots,
       threadId,
-      agentTabThreadIds: [...tabs.values()]
-        .filter((tab) => tab.control.agentId !== null)
-        .map((tab) => tab.threadId),
       activeTurnThreadIds: activeTurnThreads,
     });
-    if (reached)
+    if (!claimed)
       throw new BrowserControlInterrupted({
         message: BrowserAgentSafety.cursorLimitMessage(),
         reason: "tabLimit",
@@ -2307,10 +2307,8 @@ const make = Effect.gen(function* () {
             : undefined;
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
         const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
-        if (!existing) {
-          assertCursorAvailable(request.threadId);
-          closeIdleAgentTabs();
-        }
+        assertCursorAvailable(request.threadId);
+        if (!existing) closeIdleAgentTabs();
         const tab =
           existing ??
           (await runPromise(
@@ -2468,6 +2466,7 @@ const make = Effect.gen(function* () {
             message: "A browser dialog is pending. Read preview_status.",
             reason: "dialogPending",
           });
+        if (SITE_GUARDED_OPERATIONS.has(request.operation)) await assertSiteAllowed(tab.page.url());
         return executeTabOperation(tab, request);
       });
     }
@@ -2480,6 +2479,7 @@ const make = Effect.gen(function* () {
               "A browser dialog is pending. Read preview_status and use preview_dialog first.",
             reason: "dialogPending",
           });
+        if (!READ_OPERATIONS.has(request.operation)) assertCursorAvailable(request.threadId);
         if (SITE_GUARDED_OPERATIONS.has(request.operation)) await assertSiteAllowed(tab.page.url());
         const generation = tab.control.generation;
         tab.agentOperating = !READ_OPERATIONS.has(request.operation);
@@ -3087,7 +3087,10 @@ const make = Effect.gen(function* () {
   yield* Stream.fromSubscription(agentTurns).pipe(
     Stream.runForEach((change) => {
       if (change.active) activeTurnThreads.add(change.threadId);
-      else activeTurnThreads.delete(change.threadId);
+      else {
+        activeTurnThreads.delete(change.threadId);
+        cursorSlots.delete(change.threadId);
+      }
       return desktopChannel.turn(change.threadId, change.active);
     }),
     Effect.forkScoped,
