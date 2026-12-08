@@ -99,6 +99,19 @@ sees the recording, which runs in T3 Code itself.
 are down, and **Toggle** always needs a second press. Change the chord itself in
 [Keybindings settings](./keybindings.md).
 
+## Voice mode
+
+Voice mode lets you talk to a thread hands-free. Press the waveform button beside
+the microphone in a thread's composer. It listens, sends your message when you
+pause, reads the agent's reply aloud with your system voice, then listens again.
+Code, tables, and links are skipped when reading, and long replies stop after a
+few paragraphs; the rest is on screen. Press the button again to stop at any point.
+
+The microphone stays off while the agent works and while a reply is read, so it
+never hears itself. Use voice mode in a project chat to hand off several tasks at
+once, such as [browser agents](./browser-agents.md) working in parallel. Voice mode
+uses the same transcription choice as dictation, and is on web and desktop only.
+
 ## Improve recognition
 
 - **Language** picks what you speak. **Auto** lets a multilingual model detect
