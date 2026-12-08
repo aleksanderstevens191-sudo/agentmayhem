@@ -4,7 +4,11 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Electron from "electron";
 import { AppImageUpdater, autoUpdater } from "electron-updater";
+
+import * as MacSelfInstall from "./MacSelfInstall.ts";
 
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
@@ -27,6 +31,11 @@ const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
     );
   };
 };
+
+let downloadedUpdateFile: string | undefined;
+autoUpdater.on("update-downloaded", (event: { readonly downloadedFile?: string }) => {
+  downloadedUpdateFile = event.downloadedFile;
+});
 
 export type ElectronUpdaterFeedUrl = Parameters<AutoUpdater["setFeedURL"]>[0];
 
@@ -64,7 +73,7 @@ export class ElectronUpdaterQuitAndInstallError extends Schema.TaggedError<Elect
   },
 ) {
   override get message(): string {
-    return `Electron updater failed to quit and install the update on channel ${this.channel ?? "default"} (silent: ${this.isSilent}, force run after: ${this.isForceRunAfter}).`;
+    return `Electron updater failed to quit and install the update on channel ${this.channel ?? "default"} (silent: ${this.isSilent}, force run after: ${this.isForceRunAfter}).${this.cause instanceof Error ? ` ${this.cause.message}` : ""}`;
   }
 }
 
@@ -171,18 +180,33 @@ export const make = ElectronUpdater.of({
     isSilent,
     isForceRunAfter,
   }) {
-    return Effect.suspend(() => {
-      const channel = autoUpdater.channel;
+    const channel = autoUpdater.channel;
+    const toError = (cause: unknown) =>
+      new ElectronUpdaterQuitAndInstallError({ channel, isSilent, isForceRunAfter, cause });
+    return Effect.gen(function* () {
+      const platform = yield* HostProcess.Platform;
+      const executablePath = yield* HostProcess.ExecutablePath;
+      const selfInstalled = yield* Effect.tryPromise({
+        try: async () => {
+          // Squirrel.Mac rejects every update to an ad-hoc signed build, so those install themselves.
+          const bundle =
+            platform === "darwin" ? await MacSelfInstall.adHocSignedBundle(executablePath) : null;
+          if (bundle === null) return false;
+          if (downloadedUpdateFile === undefined) throw new Error("No update has been downloaded.");
+          await MacSelfInstall.stageMacSelfInstall({
+            zipPath: downloadedUpdateFile,
+            bundle,
+            pid: process.pid,
+          });
+          return true;
+        },
+        catch: toError,
+      });
+      if (selfInstalled) return yield* Effect.sync(() => Electron.app.quit());
       if (autoUpdater instanceof AppImageUpdater) relaunchWithoutInheritedDescriptors(autoUpdater);
-      return Effect.try({
+      return yield* Effect.try({
         try: () => autoUpdater.quitAndInstall(isSilent, isForceRunAfter),
-        catch: (cause) =>
-          new ElectronUpdaterQuitAndInstallError({
-            channel,
-            isSilent,
-            isForceRunAfter,
-            cause,
-          }),
+        catch: toError,
       });
     });
   }),
