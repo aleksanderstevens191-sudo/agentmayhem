@@ -1036,6 +1036,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     environmentOnly: true,
   },
   {
+    id: "agent-blocked-sites",
+    title: "Blocked sites for agents",
+    to: "/settings/browser",
+    searchTerms: ["block deny forbid bank payment safety cursors domains websites"],
+    environmentOnly: true,
+  },
+  {
     id: "agent-browser-access",
     title: "Agent browser access",
     to: "/settings/browser",

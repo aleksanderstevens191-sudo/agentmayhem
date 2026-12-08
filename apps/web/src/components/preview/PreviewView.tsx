@@ -1124,6 +1124,7 @@ export function PreviewView({
         !isUnreachable &&
         !activeRecordingTabIds.has(runtimeTabId) ? (
           <AgentBrowserCursor
+            threadId={threadRef.threadId}
             tabId={runtimeTabId}
             zoomFactor={layoutZoomFactor}
             controller={controller}

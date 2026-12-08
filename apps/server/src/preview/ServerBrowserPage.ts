@@ -22,6 +22,7 @@ import { constVoid } from "effect/Function";
 import * as Schema from "effect/Schema";
 import type { CDPSession, ConsoleMessage, Frame, Locator, Page } from "playwright-core";
 import * as NodeCrypto from "node:crypto";
+import * as BrowserAgentSafety from "./BrowserAgentSafety.ts";
 import { BrowserControlInterrupted } from "./SessionControl.ts";
 
 const isBrowserControlInterrupted = Schema.is(BrowserControlInterrupted);
@@ -159,6 +160,107 @@ const targetPoint = async (
   if (box) return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   const viewport = page.viewportSize();
   return { x: (viewport?.width ?? 0) / 2, y: (viewport?.height ?? 0) / 2 };
+};
+
+/** Minimal DOM surface the safety probes read; the server has no DOM types. */
+interface ProbedElement {
+  readonly tagName: string;
+  readonly innerText?: string;
+  readonly value?: unknown;
+  readonly type?: string;
+  readonly name?: string;
+  readonly id?: string;
+  readonly form?: ProbedElement | null;
+  readonly getAttribute: (name: string) => string | null;
+  readonly closest: (selector: string) => ProbedElement | null;
+  readonly querySelector: (selector: string) => ProbedElement | null;
+}
+
+export const refused = (message: string) =>
+  new ServerBrowserOperationError({ tag: "PreviewAutomationExecutionError", message });
+
+const probeField = (element: unknown): BrowserAgentSafety.FieldAttributes => {
+  const field = element as ProbedElement;
+  const attribute = (name: string) => field.getAttribute(name) ?? "";
+  return {
+    type: field.tagName === "INPUT" ? (field.type ?? "text") : "",
+    autocomplete: attribute("autocomplete"),
+    hint: [field.name, field.id, attribute("aria-label"), attribute("placeholder")].join(" "),
+  };
+};
+
+const probeClickTarget = (element: unknown): BrowserAgentSafety.ClickTarget => {
+  const target = element as ProbedElement;
+  const control =
+    target.closest(
+      "button,a,[role=button],[role=link],[role=menuitem],input[type=submit],input[type=button],input[type=image]",
+    ) ?? target;
+  const value = typeof control.value === "string" ? control.value : "";
+  const label = (
+    control.getAttribute("aria-label") ||
+    control.innerText ||
+    value ||
+    control.getAttribute("title") ||
+    ""
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+  const form = control.form ?? control.closest("form");
+  const kind = (control.type ?? "").toLowerCase();
+  const submitsForm =
+    form !== null &&
+    ((control.tagName === "BUTTON" && (kind === "" || kind === "submit")) ||
+      (control.tagName === "INPUT" && (kind === "submit" || kind === "image")));
+  const formHasSecret =
+    form !== null &&
+    form.querySelector(
+      'input[type=password],input[autocomplete^="cc-"],input[autocomplete*="one-time-code"]',
+    ) !== null;
+  return { label: label.slice(0, 200), submitsForm, formHasSecret };
+};
+
+const probeClickAt = async (page: Page, input: PreviewAutomationClickInput) => {
+  const handle = await page.evaluateHandle(
+    ({ x, y }) =>
+      (
+        globalThis as unknown as {
+          readonly document: { readonly elementFromPoint: (x: number, y: number) => unknown };
+        }
+      ).document.elementFromPoint(x, y),
+    { x: input.x ?? 0, y: input.y ?? 0 },
+  );
+  try {
+    const element = handle.asElement();
+    return element === null ? null : await element.evaluate(probeClickTarget);
+  } finally {
+    await handle.dispose();
+  }
+};
+
+/** Refuses clicks that pay, post, or delete until the user approved them. */
+const assertClickAllowed = async (
+  page: Page,
+  locator: Locator | null,
+  input: PreviewAutomationClickInput,
+  timeout: number,
+) => {
+  if (input.confirmed === true || (input.button ?? "left") !== "left") return;
+  const target =
+    locator === null
+      ? await probeClickAt(page, input)
+      : await locator.evaluate(probeClickTarget, undefined, { timeout });
+  if (target === null) return;
+  const clickTarget = target as BrowserAgentSafety.ClickTarget;
+  const kind = BrowserAgentSafety.sensitiveClickKind(clickTarget);
+  if (kind !== null)
+    throw refused(BrowserAgentSafety.sensitiveClickMessage(kind, clickTarget.label));
+};
+
+const assertTypingAllowed = async (target: Locator, timeout: number) => {
+  const kind = BrowserAgentSafety.secretFieldKind(
+    await target.evaluate(probeField, undefined, { timeout }),
+  );
+  if (kind !== null) throw refused(BrowserAgentSafety.secretFieldMessage(kind));
 };
 
 const SNAPSHOT_SCRIPT = `(() => {
@@ -697,6 +799,7 @@ export const click = async (
   const timeout = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const locator = targetLocator(page, input);
   try {
+    await assertClickAllowed(page, locator, input, timeout);
     return await clickTarget(page, locator, input, timeout, pointer);
   } catch (cause) {
     throw locator === null ? cause : await namedTargetTimeout(locator, input, cause);
@@ -771,12 +874,13 @@ const clickTarget = async (
 export const type = async (page: Page, input: PreviewAutomationTypeInput) => {
   const timeout = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const locator = targetLocator(page, input);
+  // A shadow host also matches :focus; use its innermost focused descendant.
+  const target = locator ?? page.locator("*:focus").last();
+  if (locator !== null || (await target.count()) > 0) await assertTypingAllowed(target, timeout);
   if (locator !== null && input.clear) {
     await locator.fill(input.text, { timeout });
     return;
   }
-  // A shadow host also matches :focus; use its innermost focused descendant.
-  const target = locator ?? page.locator("*:focus").last();
   const focused =
     (locator !== null || (await target.count()) > 0) &&
     (await target.evaluate(

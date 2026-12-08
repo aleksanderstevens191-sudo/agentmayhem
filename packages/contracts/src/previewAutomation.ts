@@ -324,6 +324,12 @@ export const PreviewAutomationClickInput = Schema.Struct({
       description: "1 click, 2 double, 3 triple. Default 1.",
     }),
   ),
+  confirmed: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "True only after the user approved this exact purchase, payment, send, post, or delete in their own message.",
+    }),
+  ),
 }).check(singlePointerTarget);
 export type PreviewAutomationClickInput = typeof PreviewAutomationClickInput.Type;
 

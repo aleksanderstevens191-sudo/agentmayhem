@@ -790,6 +790,7 @@ export function ServerBrowserSurface(props: {
         {!pdfUrl && agentCursor && control?.controller !== "you" ? (
           <AgentCursorMark
             {...agentCursor}
+            threadId={threadId}
             controller={control?.controller === "agent" ? "agent" : "none"}
           />
         ) : null}

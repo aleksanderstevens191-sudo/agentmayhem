@@ -1451,6 +1451,10 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   agentPlugins: AgentPlugins.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Sites browser agents may not open or act on, by host; `bank.com` covers its subdomains. */
+  browserAgentBlockedSites: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -1894,6 +1898,7 @@ export const ServerSettingsPatch = Schema.Struct({
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   usageLimitFallbacks: Schema.optionalKey(Schema.Array(ModelSelection)),
   agentPlugins: Schema.optionalKey(Schema.Array(AgentPlugin)),
+  browserAgentBlockedSites: Schema.optionalKey(Schema.Array(Schema.String)),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),

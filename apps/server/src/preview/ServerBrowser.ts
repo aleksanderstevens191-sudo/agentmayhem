@@ -85,6 +85,8 @@ import * as ServerConfig from "../config.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as BrowserAgentSafety from "./BrowserAgentSafety.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
@@ -398,6 +400,20 @@ const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new 
 ]);
 
 const AGENT_TAB_LIMIT = 8;
+// Navigating away from a blocked page stays allowed.
+const SITE_GUARDED_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new Set([
+  "click",
+  "hover",
+  "select",
+  "drag",
+  "upload",
+  "type",
+  "press",
+  "scroll",
+  "evaluate",
+  "snapshot",
+  "waitFor",
+]);
 const SERVER_TAB_LIMIT = 32;
 const AGENT_TAB_IDLE_MS = 30 * 60 * 1000;
 const IDLE_SWEEP_INTERVAL = "1 minute";
@@ -515,6 +531,7 @@ const make = Effect.gen(function* () {
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
   const desktopChannel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
   const agentTurns = yield* (yield* PreviewAgentActivity.PreviewAgentActivity).changes;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const runSyncExit = Effect.runSyncExitWith(yield* Effect.context<never>());
@@ -528,6 +545,7 @@ const make = Effect.gen(function* () {
   const launchersDir = NodePath.join(config.stateDir, "server-browser", "launchers");
 
   const tabs = new Map<string, ServerTab>();
+  const activeTurnThreads = new Set<string>();
   const pendingTabs = new Map<
     string,
     { readonly agentId: string | null; promise?: Promise<ServerTab> }
@@ -2197,6 +2215,32 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const assertSiteAllowed = async (url: string) => {
+    const blockedSites = await runPromise(
+      serverSettings.getSettings.pipe(
+        Effect.map((settings) => settings.browserAgentBlockedSites),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      ),
+    );
+    const site = BrowserAgentSafety.blockedSiteFor(url, blockedSites);
+    if (site !== null) throw ServerBrowserPage.refused(BrowserAgentSafety.blockedSiteMessage(site));
+  };
+
+  const assertCursorAvailable = (threadId: string) => {
+    const reached = BrowserAgentSafety.cursorLimitReached({
+      threadId,
+      agentTabThreadIds: [...tabs.values()]
+        .filter((tab) => tab.control.agentId !== null)
+        .map((tab) => tab.threadId),
+      activeTurnThreadIds: activeTurnThreads,
+    });
+    if (reached)
+      throw new BrowserControlInterrupted({
+        message: BrowserAgentSafety.cursorLimitMessage(),
+        reason: "tabLimit",
+      });
+  };
+
   const runOperation = async (
     request: PreviewAutomationRequest,
     deadlineMs: number,
@@ -2217,6 +2261,7 @@ const make = Effect.gen(function* () {
           });
         const open = input as PreviewAutomationOpenInput;
         const url = open.url === undefined ? undefined : normalizePreviewUrl(open.url);
+        if (url) await assertSiteAllowed(url);
         const reuse = open.reuseExistingTab ?? true;
         if (
           reuse &&
@@ -2262,7 +2307,10 @@ const make = Effect.gen(function* () {
             : undefined;
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
         const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
-        if (!existing) closeIdleAgentTabs();
+        if (!existing) {
+          assertCursorAvailable(request.threadId);
+          closeIdleAgentTabs();
+        }
         const tab =
           existing ??
           (await runPromise(
@@ -2432,6 +2480,7 @@ const make = Effect.gen(function* () {
               "A browser dialog is pending. Read preview_status and use preview_dialog first.",
             reason: "dialogPending",
           });
+        if (SITE_GUARDED_OPERATIONS.has(request.operation)) await assertSiteAllowed(tab.page.url());
         const generation = tab.control.generation;
         tab.agentOperating = !READ_OPERATIONS.has(request.operation);
         updateFileChooserInterception(tab);
@@ -2452,6 +2501,7 @@ const make = Effect.gen(function* () {
     switch (request.operation) {
       case "navigate": {
         const navigateInput = input as PreviewAutomationNavigateInput;
+        await assertSiteAllowed(resolveNavigationUrl(navigateInput));
         await recordAction(tab, "navigate", () =>
           navigate(
             tab,
@@ -3035,7 +3085,11 @@ const make = Effect.gen(function* () {
   );
   // The desktop keeps the tabs an agent uses focused until its turn ends, not just per command.
   yield* Stream.fromSubscription(agentTurns).pipe(
-    Stream.runForEach((change) => desktopChannel.turn(change.threadId, change.active)),
+    Stream.runForEach((change) => {
+      if (change.active) activeTurnThreads.add(change.threadId);
+      else activeTurnThreads.delete(change.threadId);
+      return desktopChannel.turn(change.threadId, change.active);
+    }),
     Effect.forkScoped,
   );
   // Reconnect returned pages immediately so all clients keep receiving URL and title changes.

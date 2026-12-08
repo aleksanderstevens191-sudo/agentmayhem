@@ -1073,6 +1073,51 @@ function AgentBrowserAccessSetting() {
   );
 }
 
+const parseBlockedSites = (value: string) => [
+  ...new Set(
+    value
+      .split(/[\s,]+/)
+      .map((site) => site.trim().toLowerCase())
+      .filter((site) => site.length > 0),
+  ),
+];
+
+function AgentBlockedSitesSetting() {
+  const { scope } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  if (scope.kind === "project" || scope.kind === "checkout") return null;
+  const sites = settings.browserAgentBlockedSites;
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["browserAgentBlockedSites"]}
+      {...searchableSetting("agent-blocked-sites")}
+      description="Agents can't open or act on these sites, or their subdomains. Separate sites with commas."
+      resetAction={
+        sites.length > 0 ? (
+          <SettingResetButton
+            label="blocked sites"
+            onClick={() => updateSettings({ browserAgentBlockedSites: [] })}
+          />
+        ) : null
+      }
+      control={
+        <DraftInput
+          size="sm"
+          className="w-full sm:w-72"
+          value={sites.join(", ")}
+          onCommit={(next) => updateSettings({ browserAgentBlockedSites: parseBlockedSites(next) })}
+          placeholder="mybank.com, paypal.com"
+          spellCheck={false}
+          aria-label="Blocked sites for agents"
+        />
+      }
+    />
+  );
+}
+
 function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled: boolean }) {
   const autoShow = useClientSettings((settings) => settings.browserAutoShowFloatingPreview);
   const updateSettings = useUpdateScopedSettings();
@@ -1586,6 +1631,7 @@ export function BrowserSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="browser-agent-access" title="Agent access">
         <AgentBrowserAccessSetting />
+        <AgentBlockedSitesSetting />
       </SettingsSection>
       <SettingsSection id="browser" title="Browsing">
         <SettingsUnavailableGroup message={desktopOnlyMessage}>
