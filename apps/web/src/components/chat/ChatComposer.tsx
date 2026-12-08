@@ -137,7 +137,12 @@ import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
-import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
+import {
+  ComposerSpeechButton,
+  ComposerSpeechRecordingPill,
+  ComposerVoiceModeButton,
+} from "./ComposerSpeechButton";
+import { VoiceModeController, type VoiceModeStage } from "./VoiceModeController";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -1839,6 +1844,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   });
   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
+  const [voiceMode, setVoiceMode] = useState(false);
+  const [voiceModeStage, setVoiceModeStage] = useState<VoiceModeStage>("listening");
+  const stopVoiceMode = useStableCallback(() => {
+    setVoiceMode(false);
+    speechInput.cancel();
+  });
+  const startVoiceListening = useStableCallback(() => speechInput.start());
   // A compact footer gives the dictation capsule the whole row beside the send button.
   const dictationTakesFooter = isComposerFooterCompact && speechInput.state.phase !== "idle";
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
@@ -2188,6 +2200,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useLayoutEffect(() => {
     submitComposerRef.current = (mode, intent) => submitComposerStable(undefined, mode, intent);
   }, [submitComposerStable]);
+  const submitFromVoiceMode = useStableCallback(() => void submitComposerRef.current());
   useDictationSubmissionShortcut({
     enabled: voiceInputActive && !speechInput.preparing,
     formRef: composerFormRef,
@@ -3755,6 +3768,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           disabled={dictationDisabled}
                           onStart={() => void speechInput.start()}
                         />
+                        {activeThreadId ? (
+                          <ComposerVoiceModeButton
+                            stage={voiceMode ? voiceModeStage : "off"}
+                            disabled={dictationDisabled}
+                            onToggle={() => (voiceMode ? stopVoiceMode() : setVoiceMode(true))}
+                          />
+                        ) : null}
+                        {voiceMode && activeThreadId ? (
+                          <VoiceModeController
+                            threadRef={scopeThreadRef(environmentId, activeThreadId)}
+                            running={phase === "running" || phase === "connecting"}
+                            speechPhase={speechInput.state.phase}
+                            level={speechInput.level}
+                            startListening={startVoiceListening}
+                            submit={submitFromVoiceMode}
+                            onStage={setVoiceModeStage}
+                            onStop={stopVoiceMode}
+                          />
+                        ) : null}
                       </>
                     ) : null}
                     <VoiceInputSetup

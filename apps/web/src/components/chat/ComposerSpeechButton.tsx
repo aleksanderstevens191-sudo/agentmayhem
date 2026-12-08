@@ -1,5 +1,5 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
-import { CheckIcon, MicIcon, XIcon } from "lucide-react";
+import { AudioLinesIcon, CheckIcon, MicIcon, XIcon } from "lucide-react";
 import { useEffect, useState, type PointerEvent, type ReactElement } from "react";
 
 import { VoiceInputErrorPill } from "./VoiceInputErrorPill";
@@ -218,5 +218,39 @@ export function ComposerSpeechRecordingPill(props: {
         </ShortcutTooltip>
       ) : null}
     </VoiceInputPill>
+  );
+}
+
+const VOICE_MODE_LABELS = {
+  off: "Start voice mode: talk hands-free and hear replies",
+  listening: "Voice mode is listening. Click to stop",
+  thinking: "Voice mode is waiting for the reply. Click to stop",
+  speaking: "Voice mode is reading the reply. Click to stop",
+} as const;
+
+/** Toggles hands-free voice mode; its tooltip names what the loop is doing. */
+export function ComposerVoiceModeButton(props: {
+  stage: keyof typeof VOICE_MODE_LABELS;
+  disabled?: boolean;
+  onToggle(): void;
+}) {
+  const label = VOICE_MODE_LABELS[props.stage];
+  const on = props.stage !== "off";
+  return (
+    <ShortcutTooltip label={label}>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant={on ? "secondary" : "ghost"}
+        aria-label={label}
+        aria-pressed={on}
+        disabled={props.disabled && !on}
+        onPointerDown={keepFocus}
+        onClick={props.onToggle}
+        className="shrink-0"
+      >
+        <AudioLinesIcon />
+      </Button>
+    </ShortcutTooltip>
   );
 }
