@@ -7,6 +7,7 @@ import {
   AuthRelayReadScope,
   type EnvironmentConnectReachability,
   type EnvironmentId,
+  type EnvironmentPublicAddress,
   managedCapabilityDenial,
   managedRuntimeModeDenial,
   mcpClientScopes,
@@ -19,7 +20,12 @@ import { Atom } from "effect/reactivity";
 import * as Result from "effect/Result";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
-import { checkReachability, readLinkState } from "~/cloud/linkEnvironmentAtoms";
+import {
+  checkReachability,
+  readLinkState,
+  readPublicAddress,
+  setPublicAddress,
+} from "~/cloud/linkEnvironmentAtoms";
 import { isManagedTunnelActive } from "~/cloud/t3ConnectState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { readCachedCloudLinkState } from "~/cloud/cloudLinkState";
@@ -81,21 +87,22 @@ function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentI
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
       <WizardPopup>
-        {environment !== null && hasCloudPublicConfig() ? (
-          <Wizard key={environment.environmentId} environment={environment} title={title} />
-        ) : (
+        {environment === null ? (
           <>
             <WizardHeader title={title} />
             <WizardPanel>
-              <GateMessage
-                title={
-                  environment === null
-                    ? "Connect to an environment first."
-                    : "T3 Connect is not available in this build."
-                }
-              />
+              <GateMessage title="Connect to an environment first." />
             </WizardPanel>
           </>
+        ) : hasCloudPublicConfig() ? (
+          <CloudWizard key={environment.environmentId} environment={environment} title={title} />
+        ) : (
+          // Builds without T3 Connect publish the environment through Tailscale Funnel instead.
+          <PublicAddressWizard
+            key={environment.environmentId}
+            environment={environment}
+            title={title}
+          />
         )}
       </WizardPopup>
     </Dialog>
@@ -107,7 +114,7 @@ const HOSTED_APPROVAL_STEPS = ["App", "Connect"] as const;
 type Step = 0 | 1 | 2;
 type Choice = McpApp | "other";
 
-function Wizard({
+function CloudWizard({
   environment,
   title,
 }: {
@@ -115,15 +122,67 @@ function Wizard({
   readonly title: string;
 }) {
   const gate = useGate(environment);
+  return (
+    <Wizard
+      environment={environment}
+      title={title}
+      mcpUrl={gate.gate.kind === "open" ? gate.gate.mcpUrl : null}
+      // The level is picked on the sign-in page, so the wizard neither asks for it nor needs a code.
+      hostedApproval={environment.serverConfig?.environment.capabilities.mcpHostedApproval === true}
+      gateScreen={<GateScreen environment={environment} gate={gate} />}
+    />
+  );
+}
+
+function PublicAddressWizard({
+  environment,
+  title,
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly title: string;
+}) {
+  const address = usePublicAddress(environment);
+  const state = address.state;
+  return (
+    <Wizard
+      environment={environment}
+      title={title}
+      mcpUrl={typeof state === "object" && state.status === "on" ? `${state.url}/mcp` : null}
+      // Hosted approval needs T3 Connect; the environment's own sign-in page takes a code.
+      hostedApproval={false}
+      gateScreen={<PublicAddressScreen environment={environment} address={address} />}
+      leading={
+        <Button variant="ghost" disabled={address.busy} onClick={() => void address.change(false)}>
+          Turn off public address
+        </Button>
+      }
+    />
+  );
+}
+
+function Wizard({
+  environment,
+  title,
+  mcpUrl,
+  hostedApproval,
+  gateScreen,
+  leading,
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly title: string;
+  /** Null until the gate opens. */
+  readonly mcpUrl: string | null;
+  readonly hostedApproval: boolean;
+  readonly gateScreen: ReactNode;
+  /** Shown in the footer on the first step, beside Next. */
+  readonly leading?: ReactNode;
+}) {
   const levels = useGrantableLevels(environment);
   const [step, setStep] = useState<Step>(0);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [picked, setPicked] = useState<AuthMcpClientAccess | null>(null);
   const access = picked ?? DEFAULT_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
-  const open = gate.gate.kind === "open";
-  // The level is picked on the sign-in page, so the wizard neither asks for it nor needs a code.
-  const hostedApproval =
-    environment.serverConfig?.environment.capabilities.mcpHostedApproval === true;
+  const open = mcpUrl !== null;
   const steps = hostedApproval ? HOSTED_APPROVAL_STEPS : STEPS;
   const shownStep = hostedApproval && step === 2 ? 1 : step;
   const next = () => setStep(step === 0 ? (hostedApproval ? 2 : 1) : 2);
@@ -141,8 +200,8 @@ function Wizard({
         ) : null}
       </WizardHeader>
       <WizardPanel>
-        {gate.gate.kind !== "open" ? (
-          <GateScreen environment={environment} gate={gate} />
+        {mcpUrl === null ? (
+          gateScreen
         ) : step === 0 ? (
           <AppStep choice={choice} onChoose={setChoice} />
         ) : step === 1 ? (
@@ -169,7 +228,7 @@ function Wizard({
         ) : choice !== null && (hostedApproval || access !== null) ? (
           <ConnectStep
             environment={environment}
-            mcpUrl={gate.gate.mcpUrl}
+            mcpUrl={mcpUrl}
             choice={choice}
             access={hostedApproval ? null : access}
           />
@@ -177,7 +236,13 @@ function Wizard({
       </WizardPanel>
       {open ? (
         <WizardFooter
-          leading={step === 2 ? <ManageAccessButton environment={environment} /> : undefined}
+          leading={
+            step === 2 ? (
+              <ManageAccessButton environment={environment} />
+            ) : step === 0 ? (
+              leading
+            ) : undefined
+          }
         >
           {step === 1 ? (
             <Button variant="outline" onClick={() => setStep(0)}>
@@ -505,6 +570,125 @@ function GateMessage({
       {children}
     </section>
   );
+}
+
+const TAILSCALE_DOWNLOAD_URL = "https://tailscale.com/download/mac";
+
+/** The environment's Tailscale Funnel address: loading, unreadable, or what the server reports. */
+function usePublicAddress(environment: EnvironmentPresentation) {
+  const target = { environmentId: environment.environmentId };
+  const read = useAtomCommand(readPublicAddress, { reportFailure: false });
+  const set = useAtomCommand(setPublicAddress, { reportFailure: false });
+  const [state, setState] = useState<EnvironmentPublicAddress | "loading" | "error">("loading");
+  const [busy, setBusy] = useState(false);
+  const apply = (result: Awaited<ReturnType<typeof read>>) =>
+    setState(result._tag === "Success" ? result.value : "error");
+  const refresh = async () => {
+    setState("loading");
+    apply(await read({ target }));
+  };
+  const change = async (enabled: boolean) => {
+    setBusy(true);
+    apply(await set({ target, enabled }));
+    setBusy(false);
+  };
+  const readOnce = useEffectEvent(() => void read({ target }).then(apply));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for its Tailscale Funnel route once the wizard opens
+  useEffect(() => readOnce(), []);
+  return { state, busy, refresh, change };
+}
+
+type PublicAddressState = ReturnType<typeof usePublicAddress>;
+
+function PublicAddressScreen({
+  environment,
+  address: { state, busy, refresh, change },
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly address: PublicAddressState;
+}) {
+  const name = environment.label;
+  const checkAgain = (
+    <Button variant="outline" disabled={busy} onClick={() => void refresh()}>
+      Check again
+    </Button>
+  );
+  if (state === "loading") {
+    return (
+      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Spinner size="sm" tone="muted" />
+        Checking the public address…
+      </p>
+    );
+  }
+  if (state === "error") {
+    return <GateMessage title={`Can't reach ${name}`}>{checkAgain}</GateMessage>;
+  }
+  switch (state.status) {
+    case "on":
+      return null;
+    case "off":
+      return (
+        <GateMessage
+          title={`Turn on a public address for ${name}`}
+          lines={[
+            "Grok Bot, Muse and Claude run in the cloud, so they need an https address that reaches this computer.",
+            `Tailscale gives ${name} one for free. Only apps you approve with a code can sign in, and you can turn it off here.`,
+          ]}
+        >
+          <Button disabled={busy} onClick={() => void change(true)}>
+            {busy ? "Turning on…" : "Turn on"}
+          </Button>
+        </GateMessage>
+      );
+    case "approve":
+      return (
+        <GateMessage
+          title="Allow it in Tailscale"
+          lines={[
+            "Tailscale asks you to allow public addresses once. Approve on the page that opens, then come back.",
+          ]}
+        >
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => openLink(state.url)}>Open Tailscale</Button>
+            <Button variant="outline" disabled={busy} onClick={() => void change(true)}>
+              {busy ? "Checking…" : "I approved it"}
+            </Button>
+          </div>
+        </GateMessage>
+      );
+    case "unavailable":
+      return state.reason === "not-installed" ? (
+        <GateMessage
+          title="Install Tailscale"
+          lines={[
+            "Grok Bot, Muse and Claude run in the cloud, so they need an https address that reaches this computer.",
+            "Tailscale gives it one for free. Install it, open it and sign in, then check again.",
+          ]}
+        >
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => openLink(TAILSCALE_DOWNLOAD_URL)}>Get Tailscale</Button>
+            {checkAgain}
+          </div>
+        </GateMessage>
+      ) : state.reason === "signed-out" ? (
+        <GateMessage
+          title="Sign in to Tailscale"
+          lines={["Open the Tailscale app on this computer and sign in, then check again."]}
+        >
+          {checkAgain}
+        </GateMessage>
+      ) : (
+        <GateMessage
+          title="Couldn't turn on the public address"
+          lines={[
+            "Tailscale did not answer, or another app already uses its public https address on this computer.",
+          ]}
+        >
+          {checkAgain}
+        </GateMessage>
+      );
+  }
 }
 
 function AppStep({

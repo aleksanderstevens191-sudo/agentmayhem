@@ -11,8 +11,13 @@ in once, and you choose what it may do.
 Open the command palette (`Cmd/Ctrl+K`) and choose **Use T3 Code in another
 app (MCP)**, or use the button in **Settings → Sharing & access**. Pick the
 app and follow the step for that app. Assistants like
-Poke and Claude run in the cloud, so the wizard first asks you to sign in to T3
-Connect and turn it on for the environment. Claude Duet uses the connectors in
+Poke, Claude, Grok Bot and Muse run in the cloud, so the wizard first asks you
+to sign in to T3 Connect and turn it on for the environment. A build without
+T3 Connect asks you to turn on a public address through
+[Tailscale Funnel](https://tailscale.com/kb/1223/funnel) instead: install
+Tailscale on the host, sign in, choose **Turn on**, and approve Funnel once on
+the page Tailscale opens. **Turn off public address** in the same wizard takes
+it down. Claude Duet uses the connectors in
 your Claude account, so choose Claude for it. To reach your other machines
 through the same connection, turn on **Linked environments** in Labs and
 [link them](./remote-access.md#link-another-environment).

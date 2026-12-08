@@ -8,6 +8,8 @@ import {
   checkCloudReachability,
   linkEnvironmentToCloud,
   readCloudLinkState,
+  readEnvironmentPublicAddress,
+  setEnvironmentPublicAddress,
   type CloudLinkMode,
   type CloudLinkTarget,
   unlinkEnvironmentFromCloud,
@@ -58,4 +60,17 @@ export const checkReachability = createRuntimeCommand(connectionAtomRuntime, {
 export const readLinkState = createRuntimeCommand(connectionAtomRuntime, {
   label: "web:cloud:read-link-state",
   execute: (input: { readonly target: CloudLinkTarget }) => readCloudLinkState(input),
+});
+
+export const readPublicAddress = createRuntimeCommand(connectionAtomRuntime, {
+  label: "web:cloud:read-public-address",
+  execute: (input: { readonly target: CloudLinkTarget }) => readEnvironmentPublicAddress(input),
+});
+
+export const setPublicAddress = createRuntimeCommand(connectionAtomRuntime, {
+  label: "web:cloud:set-public-address",
+  scheduler: cloudLinkScheduler,
+  concurrency: cloudLinkConcurrency,
+  execute: (input: { readonly target: CloudLinkTarget; readonly enabled: boolean }) =>
+    setEnvironmentPublicAddress(input),
 });
