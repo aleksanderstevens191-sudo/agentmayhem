@@ -48,6 +48,8 @@ export class AgentPoolService extends Context.Service<
     readonly read: (input: {
       readonly limit: number;
       readonly before?: string | undefined;
+      /** Also every post the user saved, however old, so Saved never loses one. */
+      readonly withSaved?: boolean;
     }) => Effect.Effect<ReadonlyArray<AgentPoolPost>, AgentPoolError>;
     readonly post: (input: AgentPoolNewPost) => Effect.Effect<AgentPoolPost, AgentPoolError>;
     readonly comment: (
@@ -145,7 +147,7 @@ export const layer = Layer.effect(
       );
 
     const read: AgentPoolService["Service"]["read"] = Effect.fn("AgentPoolService.read")(
-      function* ({ limit, before }) {
+      function* ({ limit, before, withSaved = false }) {
         const rows = yield* sql<PostRow>`
           SELECT
             post_id AS "id",
@@ -157,9 +159,19 @@ export const layer = Layer.effect(
             saved_slides_json AS "savedSlidesJson",
             created_at AS "createdAt"
           FROM agent_pool_posts
-          WHERE ${before === undefined ? sql`1 = 1` : sql`created_at < ${before}`}
+          WHERE ${
+            withSaved
+              ? sql`post_id IN (
+                  SELECT post_id FROM agent_pool_posts
+                  ORDER BY created_at DESC, post_id DESC
+                  LIMIT ${limit}
+                ) OR saved = 1 OR saved_slides_json <> '[]'`
+              : before === undefined
+                ? sql`1 = 1`
+                : sql`created_at < ${before}`
+          }
           ORDER BY created_at DESC, post_id DESC
-          LIMIT ${limit}
+          LIMIT ${withSaved ? -1 : limit}
         `;
         if (rows.length === 0) return [];
         const commentRows = yield* sql<CommentRow>`
@@ -207,7 +219,10 @@ export const layer = Layer.effect(
       Effect.mapError(poolError("Could not list the agent pool's members.")),
     );
 
-    const feed = Effect.all({ posts: read({ limit: AGENT_POOL_FEED_LIMIT }), members });
+    const feed = Effect.all({
+      posts: read({ limit: AGENT_POOL_FEED_LIMIT, withSaved: true }),
+      members,
+    });
 
     const subscribeFeed: AgentPoolService["Service"]["subscribeFeed"] = () =>
       Stream.unwrap(

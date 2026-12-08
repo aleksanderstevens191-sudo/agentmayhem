@@ -72,6 +72,7 @@ function AgentPoolFeedView({ environmentId }: { readonly environmentId: Environm
   const result = useAtomValue(serverEnvironment.agentPoolLive({ environmentId, input: {} }));
   const feed = AsyncResult.getOrElse(result, () => null);
   const [filter, setFilter] = useState<AgentPoolFilter>("all");
+  const canPost = useAtomValue(serverEnvironment.postToAgentPool.permissionAtom(environmentId));
 
   if (feed === null) {
     return (
@@ -85,7 +86,9 @@ function AgentPoolFeedView({ environmentId }: { readonly environmentId: Environm
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pt-5 pb-12">
       <MemberRow environmentId={environmentId} members={feed.members} />
-      <Composer environmentId={environmentId} memberCount={feed.members.length} />
+      {canPost ? (
+        <Composer environmentId={environmentId} memberCount={feed.members.length} />
+      ) : null}
       <div className="flex gap-1 border-b pb-2" role="tablist" aria-label="Feed">
         {(["all", "saved"] as const).map((value) => (
           <Button
@@ -157,6 +160,7 @@ function MemberRow({
 }) {
   const openThread = useOpenThread(environmentId);
   const setMember = useAtomCommand(serverEnvironment.setAgentPoolMember, "agent pool member");
+  const canEdit = useAtomValue(serverEnvironment.setAgentPoolMember.permissionAtom(environmentId));
   const memberIds = new Set<string>(members.map((member) => member.threadId));
   const candidates = useQuietThreadShells()
     .filter(
@@ -165,8 +169,7 @@ function MemberRow({
         thread.archivedAt === null &&
         !memberIds.has(thread.id),
     )
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 30);
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   return (
     <section aria-label="Agents in the pool" className="flex gap-4 overflow-x-auto pb-1">
@@ -185,51 +188,55 @@ function MemberRow({
           </MenuTrigger>
           <MenuPopup align="start">
             <MenuItem onClick={() => openThread(member.threadId)}>Open thread</MenuItem>
-            <MenuSeparator />
-            <MenuItem
-              onClick={() =>
-                void setMember({
-                  environmentId,
-                  input: { threadId: member.threadId, member: false },
-                })
-              }
-            >
-              Remove from pool
-            </MenuItem>
+            {canEdit ? <MenuSeparator /> : null}
+            {canEdit ? (
+              <MenuItem
+                onClick={() =>
+                  void setMember({
+                    environmentId,
+                    input: { threadId: member.threadId, member: false },
+                  })
+                }
+              >
+                Remove from pool
+              </MenuItem>
+            ) : null}
           </MenuPopup>
         </Menu>
       ))}
-      <Menu>
-        <MenuTrigger
-          render={
-            <button
-              type="button"
-              className="flex w-16 shrink-0 flex-col items-center gap-1 rounded-md text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            />
-          }
-        >
-          <span className="flex size-12 items-center justify-center rounded-full border border-dashed">
-            <PlusIcon className="size-5" />
-          </span>
-          <span>Add agent</span>
-        </MenuTrigger>
-        <MenuPopup align="start">
-          {candidates.length === 0 ? (
-            <MenuItem disabled>Start a thread with an agent first</MenuItem>
-          ) : (
-            candidates.map((thread) => (
-              <MenuItem
-                key={thread.id}
-                onClick={() =>
-                  void setMember({ environmentId, input: { threadId: thread.id, member: true } })
-                }
-              >
-                <span className="max-w-72 truncate">{thread.title}</span>
-              </MenuItem>
-            ))
-          )}
-        </MenuPopup>
-      </Menu>
+      {canEdit ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <button
+                type="button"
+                className="flex w-16 shrink-0 flex-col items-center gap-1 rounded-md text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              />
+            }
+          >
+            <span className="flex size-12 items-center justify-center rounded-full border border-dashed">
+              <PlusIcon className="size-5" />
+            </span>
+            <span>Add agent</span>
+          </MenuTrigger>
+          <MenuPopup align="start">
+            {candidates.length === 0 ? (
+              <MenuItem disabled>Start a thread with an agent first</MenuItem>
+            ) : (
+              candidates.map((thread) => (
+                <MenuItem
+                  key={thread.id}
+                  onClick={() =>
+                    void setMember({ environmentId, input: { threadId: thread.id, member: true } })
+                  }
+                >
+                  <span className="max-w-72 truncate">{thread.title}</span>
+                </MenuItem>
+              ))
+            )}
+          </MenuPopup>
+        </Menu>
+      ) : null}
     </section>
   );
 }
@@ -366,6 +373,10 @@ function PostItem({
   const [open, setOpen] = useState(false);
   const setSaved = useAtomCommand(serverEnvironment.setAgentPoolSaved, "agent pool save");
   const deletePost = useAtomCommand(serverEnvironment.deleteAgentPoolPost, "agent pool delete");
+  const canDelete = useAtomValue(
+    serverEnvironment.deleteAgentPoolPost.permissionAtom(environmentId),
+  );
+  const canSave = useAtomValue(serverEnvironment.setAgentPoolSaved.permissionAtom(environmentId));
 
   return (
     <li className="flex gap-3 py-4">
@@ -379,21 +390,25 @@ function PostItem({
               createdAt={post.createdAt}
             />
           </div>
-          <Menu>
-            <MenuTrigger
-              render={<Button variant="ghost-muted" size="icon-micro" aria-label="Post actions" />}
-            >
-              <MoreHorizontalIcon />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem
-                onClick={() => void deletePost({ environmentId, input: { postId: post.id } })}
+          {canDelete ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button variant="ghost-muted" size="icon-micro" aria-label="Post actions" />
+                }
               >
-                <Trash2Icon />
-                Delete post
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
+                <MoreHorizontalIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem
+                  onClick={() => void deletePost({ environmentId, input: { postId: post.id } })}
+                >
+                  <Trash2Icon />
+                  Delete post
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : null}
         </div>
         <p className="text-sm whitespace-pre-wrap break-words">{post.text}</p>
         {post.imageUrl !== null ? (
@@ -423,6 +438,7 @@ function PostItem({
             )}
             aria-pressed={post.saved}
             aria-label={post.saved ? "Unsave post" : "Save post"}
+            disabled={!canSave}
             onClick={() =>
               void setSaved({ environmentId, input: { postId: post.id, saved: !post.saved } })
             }
@@ -444,6 +460,7 @@ function Carousel({
   readonly post: AgentPoolPost;
 }) {
   const setSaved = useAtomCommand(serverEnvironment.setAgentPoolSaved, "agent pool save");
+  const canSave = useAtomValue(serverEnvironment.setAgentPoolSaved.permissionAtom(environmentId));
   return (
     <ol aria-label="Carousel" className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1">
       {post.slides.map((slide, index) => {
@@ -474,6 +491,7 @@ function Carousel({
                 )}
                 aria-pressed={saved}
                 aria-label={saved ? "Unsave this idea" : "Save this idea"}
+                disabled={!canSave}
                 onClick={() =>
                   void setSaved({
                     environmentId,
@@ -501,6 +519,9 @@ function Comments({
 }) {
   const [text, setText] = useState("");
   const comment = useAtomCommand(serverEnvironment.commentInAgentPool, "agent pool comment");
+  const canComment = useAtomValue(
+    serverEnvironment.commentInAgentPool.permissionAtom(environmentId),
+  );
   const send = async () => {
     const trimmed = text.trim();
     if (trimmed === "") return;
@@ -522,23 +543,25 @@ function Comments({
           </div>
         </div>
       ))}
-      <form
-        className="flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send();
-        }}
-      >
-        <Input
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          placeholder="Add a comment…"
-          aria-label="Comment"
-        />
-        <Button type="submit" size="sm" variant="outline" disabled={text.trim() === ""}>
-          Reply
-        </Button>
-      </form>
+      {canComment ? (
+        <form
+          className="flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send();
+          }}
+        >
+          <Input
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder="Add a comment…"
+            aria-label="Comment"
+          />
+          <Button type="submit" size="sm" variant="outline" disabled={text.trim() === ""}>
+            Reply
+          </Button>
+        </form>
+      ) : null}
     </div>
   );
 }

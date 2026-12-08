@@ -9,6 +9,7 @@ import { assert, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -22,7 +23,7 @@ const shell = (id: string, tags: ReadonlyArray<string>, archived = false) =>
     projectId: ProjectId.make("project:a"),
     title: id,
     tags,
-    archivedAt: archived ? new Date(0) : null,
+    archivedAt: archived ? "2026-01-01T00:00:00.000Z" : null,
     deletedAt: null,
     modelSelection: { instanceId: "stand-in", model: "stand-in-chat" },
   }) as unknown as OrchestrationV2ThreadShell;
@@ -77,7 +78,15 @@ layer("AgentPoolService", (it) => {
         .pipe(Effect.flip);
       assert.include(missing.message, "nope");
 
+      yield* TestClock.adjust("1 minute");
+      const newer = yield* pool.post({ author: agent("Claude"), text: "Newer" });
+      assert.deepStrictEqual(
+        (yield* pool.read({ limit: 1, withSaved: true })).map((entry) => entry.id),
+        [newer.id, post.id],
+      );
+
       yield* pool.deletePost(post.id);
+      yield* pool.deletePost(newer.id);
       assert.lengthOf(yield* pool.read({ limit: 10 }), 0);
     }),
   );
