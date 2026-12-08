@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -8,12 +9,14 @@ import {
   FileIcon,
   FolderIcon,
   MessagesSquareIcon,
+  PaperclipIcon,
+  PlusIcon,
   PlugIcon,
   SendIcon,
   SettingsIcon,
   SquarePenIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -25,6 +28,7 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useEnvironmentProviders } from "../../state/environments";
 import { useQuietThreadShells } from "../../state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
+import { projectEnvironment } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -42,6 +46,9 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";
+import { openNewProjectDialog } from "./NewProjectDialog";
+import { useUploadProjectFiles } from "./useUploadProjectFiles";
 import {
   OUTSIDE_AGENT_APPS,
   resolveAgentReadiness,
@@ -56,13 +63,24 @@ export function ProjectsHomePage({ selectedKey }: { readonly selectedKey: string
   const navigate = useNavigate();
   const groups = useSidebarProjectGroups().filter((group) => !group.archived);
   const threads = useQuietThreadShells();
-  const selected = groups.find((group) => group.projectKey === selectedKey) ?? groups[0] ?? null;
+  // A project made from New project arrives by its physical key, before grouping catches up.
+  const selected =
+    groups.find((group) => group.projectKey === selectedKey) ??
+    groups.find((group) =>
+      group.memberProjects.some((member) => derivePhysicalProjectKey(member) === selectedKey),
+    ) ??
+    groups[0] ??
+    null;
 
   return (
     <AppRouteModal label="Projects">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           <h1 className="min-w-0 flex-1 truncate text-sm font-medium">Projects</h1>
+          <Button size="xs" variant="outline" onClick={openNewProjectDialog}>
+            <PlusIcon aria-hidden />
+            New project
+          </Button>
           <AppRouteModalClose />
         </header>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
@@ -72,7 +90,7 @@ export function ProjectsHomePage({ selectedKey }: { readonly selectedKey: string
           >
             {groups.length === 0 ? (
               <p className="p-2 text-sm text-muted-foreground">
-                Add a project from the sidebar to see it here.
+                No projects yet. Make one with New project.
               </p>
             ) : null}
             {groups.map((group) => {
@@ -200,17 +218,35 @@ function ProjectDetail({
 function Section({
   title,
   detail,
+  action,
+  onDropFiles,
   children,
 }: {
   readonly title: string;
   readonly detail?: string;
+  readonly action?: React.ReactNode;
+  readonly onDropFiles?: (files: FileList) => void;
   readonly children: React.ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3">
+    <section
+      className="flex flex-col gap-3"
+      onDragOver={onDropFiles ? (event) => event.preventDefault() : undefined}
+      onDrop={
+        onDropFiles
+          ? (event) => {
+              event.preventDefault();
+              onDropFiles(event.dataTransfer.files);
+            }
+          : undefined
+      }
+    >
       <div className="flex items-baseline gap-2">
         <h3 className="text-sm font-semibold">{title}</h3>
-        {detail ? <span className="text-xs text-muted-foreground">{detail}</span> : null}
+        {detail ? (
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground">{detail}</span>
+        ) : null}
+        {action}
       </div>
       {children}
     </section>
@@ -477,13 +513,55 @@ function AgentsSection({ group }: { readonly group: SidebarProjectSnapshot }) {
 
 function FilesSection({ group }: { readonly group: SidebarProjectSnapshot }) {
   const entries = useProjectEntriesQuery(group.environmentId, group.workspaceRoot);
+  const { upload } = useUploadProjectFiles();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const canWrite = useAtomValue(projectEnvironment.writeFile.permissionAtom(group.environmentId));
+  const addFiles = async (list: FileList | null) => {
+    if (!canWrite || list === null || list.length === 0) return;
+    setUploading(true);
+    await upload({
+      environmentId: group.environmentId,
+      cwd: group.workspaceRoot,
+      files: Array.from(list),
+    });
+    setUploading(false);
+  };
   const topLevel = (entries.data?.entries ?? [])
     .filter((entry) => !entry.ignored && !entry.path.includes("/"))
     .toSorted((a, b) =>
       a.kind === b.kind ? a.path.localeCompare(b.path) : a.kind === "directory" ? -1 : 1,
     );
   return (
-    <Section title="Files" detail="What agents in this project can see.">
+    <Section
+      title="Files"
+      detail="What agents in this project can see. Drop files here to add them."
+      action={
+        <>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={!canWrite || uploading}
+            onClick={() => fileInput.current?.click()}
+          >
+            <PaperclipIcon aria-hidden />
+            {uploading ? "Adding…" : "Add files"}
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            aria-label="Choose files to add"
+            onChange={(event) => {
+              void addFiles(event.target.files);
+              event.target.value = "";
+            }}
+          />
+        </>
+      }
+      onDropFiles={(list) => void addFiles(list)}
+    >
       {entries.error ? (
         <p className="text-sm text-muted-foreground">{entries.error}</p>
       ) : topLevel.length === 0 ? (

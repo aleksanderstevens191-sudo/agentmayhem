@@ -35,6 +35,20 @@ const isGitMetadataName = (segment: string) => {
   return name === ".GIT" || name === "GIT~1";
 };
 
+const MAX_RENAME_ATTEMPTS = 1000;
+
+/** `notes.pdf` → `notes (2).pdf` from the second attempt on, keeping any folder. */
+function numberedPath(relativePath: string, attempt: number): string {
+  if (attempt === 1) return relativePath;
+  const slash = Math.max(relativePath.lastIndexOf("/"), relativePath.lastIndexOf("\\"));
+  const dot = relativePath.lastIndexOf(".");
+  const split = dot > slash + 1 ? dot : relativePath.length;
+  return `${relativePath.slice(0, split)} (${attempt})${relativePath.slice(split)}`;
+}
+
+const isErrnoCode = (cause: unknown, code: string) =>
+  typeof cause === "object" && cause !== null && "code" in cause && cause.code === code;
+
 export class WorkspaceFileSystemOperationError extends Schema.TaggedError<WorkspaceFileSystemOperationError>()(
   "WorkspaceFileSystemOperationError",
   {
@@ -545,52 +559,69 @@ export const make = Effect.gen(function* () {
     "WorkspaceFileSystem.writeFile",
   )(function* (input) {
     yield* knownWorkspaces.assertContains(input.cwd);
-    const target = yield* resolveWriteTarget(input);
-    const realTargetPath = target.realTargetPath;
-    const replacesFile = yield* fileSystem
-      .exists(realTargetPath)
-      .pipe(Effect.orElseSucceed(() => false));
+    const rename = input.onExists === "rename";
+    const contents =
+      input.encoding === "base64" ? Buffer.from(input.contents, "base64") : input.contents;
+    for (let attempt = 1; ; attempt++) {
+      const relativePath = rename ? numberedPath(input.relativePath, attempt) : input.relativePath;
+      const target = yield* resolveWriteTarget({ ...input, relativePath });
+      const realTargetPath = target.realTargetPath;
+      const replacesFile = yield* fileSystem
+        .exists(realTargetPath)
+        .pipe(Effect.orElseSucceed(() => false));
+      if (rename && replacesFile && attempt < MAX_RENAME_ATTEMPTS) continue;
 
-    yield* fileSystem.makeDirectory(path.dirname(realTargetPath), { recursive: true }).pipe(
-      Effect.mapError(
-        (cause) =>
+      yield* fileSystem.makeDirectory(path.dirname(realTargetPath), { recursive: true }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new WorkspaceFileSystemOperationError({
+              workspaceRoot: input.cwd,
+              relativePath,
+              resolvedPath: realTargetPath,
+              operationPath: path.dirname(realTargetPath),
+              operation: "make-directory",
+              cause,
+            }),
+        ),
+      );
+      const written = yield* Effect.tryPromise({
+        // A symlink swapped in after the check is not followed. Windows lacks O_NOFOLLOW.
+        try: () =>
+          NodeFSP.writeFile(realTargetPath, contents, {
+            flag:
+              NodeFS.constants.O_WRONLY |
+              NodeFS.constants.O_CREAT |
+              (rename ? NodeFS.constants.O_EXCL : NodeFS.constants.O_TRUNC) |
+              (NodeFS.constants.O_NOFOLLOW ?? 0),
+          }).then(
+            () => true,
+            (cause: unknown) => {
+              // Another upload took the name between the check and the write.
+              if (rename && isErrnoCode(cause, "EEXIST") && attempt < MAX_RENAME_ATTEMPTS) {
+                return false;
+              }
+              throw cause;
+            },
+          ),
+        catch: (cause) =>
           new WorkspaceFileSystemOperationError({
             workspaceRoot: input.cwd,
-            relativePath: input.relativePath,
+            relativePath,
             resolvedPath: realTargetPath,
-            operationPath: path.dirname(realTargetPath),
-            operation: "make-directory",
+            operationPath: realTargetPath,
+            operation: "write-file",
             cause,
           }),
-      ),
-    );
-    yield* Effect.tryPromise({
-      // A symlink swapped in after the check is not followed. Windows lacks O_NOFOLLOW.
-      try: () =>
-        NodeFSP.writeFile(realTargetPath, input.contents, {
-          flag:
-            NodeFS.constants.O_WRONLY |
-            NodeFS.constants.O_CREAT |
-            NodeFS.constants.O_TRUNC |
-            (NodeFS.constants.O_NOFOLLOW ?? 0),
-        }),
-      catch: (cause) =>
-        new WorkspaceFileSystemOperationError({
-          workspaceRoot: input.cwd,
-          relativePath: input.relativePath,
-          resolvedPath: realTargetPath,
-          operationPath: realTargetPath,
-          operation: "write-file",
-          cause,
-        }),
-    });
-    // Editor autosave overwrites existing files, which leaves the indexed paths unchanged, and
-    // fff's watcher applies the new contents on its own. A forced rescan re-walks the whole
-    // workspace, and the save would wait for it.
-    if (!replacesFile) {
-      yield* workspaceEntries.refresh(input.cwd);
+      });
+      if (!written) continue;
+      // Editor autosave overwrites existing files, which leaves the indexed paths unchanged, and
+      // fff's watcher applies the new contents on its own. A forced rescan re-walks the whole
+      // workspace, and the save would wait for it.
+      if (!replacesFile) {
+        yield* workspaceEntries.refresh(input.cwd);
+      }
+      return { relativePath: target.relativePath };
     }
-    return { relativePath: target.relativePath };
   });
 
   return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile });
