@@ -1535,6 +1535,11 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       },
     }),
+    threadTokenTotals: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:thread-token-totals",
+      tag: WS_METHODS.serverGetThreadTokenTotals,
+      staleTimeMs: 60_000,
+    }),
     resourceTelemetry: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry",
       tag: WS_METHODS.subscribeResourceTelemetry,
