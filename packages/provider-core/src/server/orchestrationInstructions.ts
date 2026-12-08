@@ -82,6 +82,13 @@ export function t3AgentMessagePrompt(prompt: string, sender: T3AgentMessageSende
   return `<t3_agent_message>From the agent in thread ${thread}, not from the user. To answer it there, call \`t3_thread_send\` with those ids, only when this message asks you to. Never send just to acknowledge.</t3_agent_message>\n\n${prompt}`;
 }
 
+/** Opens a user's message in a project chat, whose agent runs the project's worker threads. */
+export function t3ProjectChatPrompt(prompt: string): string {
+  // Native slash commands must remain at the start of the prompt.
+  if (prompt.trimStart().startsWith("/")) return prompt;
+  return `<t3_project_chat>You coordinate this project. Answer quick questions yourself. Split larger work into independent pieces and start one worker per piece with \`delegate_task\`, never a native subagent, so the user can open each worker. For each worker pick the provider, model and effort (\`target.options\`) from \`orchestrator_capabilities\` that fit its piece: a strong model at high effort for hard code or reasoning, a fast model at low effort for lookups and small edits. Use only providers it lists. Say in one line which workers you started and why, then end your turn; each result wakes you. Reply with the combined result once they are done.</t3_project_chat>\n\n${prompt}`;
+}
+
 // ACP only: some ACP agents accept the injected MCP server but never expose
 // its tools, so they need the terminal transport other harnesses never use.
 const T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS = `ACP fallback: if the T3 tools are absent and \`T3_ACP_MCP_NODE\` is present, call them through the terminal: \`ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" \${T3_ACP_MCP_ENTRYPOINT:+"$T3_ACP_MCP_ENTRYPOINT"} acp-mcp-call orchestrator_capabilities '{}'\` (\`T3_ACP_MCP_ENTRYPOINT\` is unset for a standalone executable). Delegate with \`acp-mcp-call delegate_task '{"task":"...","target":{"providerInstanceId":"...","model":"..."},"mode":"async","clientRequestId":"..."}'\`.`;

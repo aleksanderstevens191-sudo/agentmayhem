@@ -59,6 +59,14 @@ to choose which checkout's `AGENTS.md` the box edits.
 Files you keep in the project's folder are the project's files. Coding agents and API chat can read
 them, and new worktrees only get files that are committed.
 
+## Project chat
+
+Open a project on the **Projects** page and write in **Project chat** to hand the whole job to a
+coordinator. It answers quick questions itself and splits bigger work into worker threads, picking
+the agent, model and effort that fit each piece. Workers appear under the chat, and their results
+wake the coordinator, which replies with the combined result. The coordinator runs on your default
+model with full access, so it starts workers without asking. Archive the chat to start a new one.
+
 ## Pin and archive projects
 
 Pinned projects come first in the project pickers: the project picker on a new thread, the

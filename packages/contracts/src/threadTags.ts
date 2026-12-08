@@ -16,3 +16,6 @@ export type ThreadTag = typeof ThreadTag.Type;
 export const StoredThreadTags = Schema.Array(Schema.String).pipe(
   Schema.catchDecoding(() => Effect.succeedSome([])),
 );
+
+/** Marks a project's chat, whose agent coordinates the project's worker threads. */
+export const PROJECT_CHAT_TAG = "project-chat";

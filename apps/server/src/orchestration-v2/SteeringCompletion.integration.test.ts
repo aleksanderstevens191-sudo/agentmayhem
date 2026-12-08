@@ -6,6 +6,7 @@ import {
   MessageId,
   EventId,
   NodeId,
+  PROJECT_CHAT_TAG,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -1309,6 +1310,53 @@ it.effect("names the agent that sent a steering message", () =>
           ),
         );
         assert.isTrue(steered[0]!.endsWith("\n\nStatus?"));
+      }).pipe(Effect.provide(layer));
+    }),
+  ),
+);
+
+it.effect("opens the user's message in a project chat with the coordinator note", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { cwd, started, layer } = yield* nextTurnSelectionHarness("project-chat");
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = ThreadId.make("thread:project-chat");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create"),
+          threadId,
+          projectId: ProjectId.make("project:project-chat"),
+          title: "Project chat",
+          modelSelection: runSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+          tags: [PROJECT_CHAT_TAG, PROJECT_CHAT_TAG],
+          createdBy: "user",
+          creationSource: "web",
+        });
+        assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).thread.tags, [
+          PROJECT_CHAT_TAG,
+        ]);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("first"),
+          threadId,
+          messageId: MessageId.make("message:first"),
+          text: "Plan the launch",
+          attachments: [],
+          modelSelection: runSelection,
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* worker.drain();
+        assert.lengthOf(started, 1);
+        assert.isTrue(started[0]!.message.text.startsWith("<t3_project_chat>"));
+        assert.isTrue(started[0]!.message.text.endsWith("\n\nPlan the launch"));
       }).pipe(Effect.provide(layer));
     }),
   ),
