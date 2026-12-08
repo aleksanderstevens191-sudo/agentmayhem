@@ -419,6 +419,17 @@ import {
   SourceControlSignInResult,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
+import {
+  AgentPoolDeletePostInput,
+  AgentPoolError,
+  AgentPoolFeed,
+  AgentPoolSetMemberInput,
+  AgentPoolSetSavedInput,
+  AgentPoolSubscribeInput,
+  AgentPoolUserCommentInput,
+  AgentPoolUserPostInput,
+  AgentPoolUserPostResult,
+} from "./agentPool.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
@@ -558,6 +569,13 @@ export const WS_METHODS = {
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetThreadTokenTotals: "server.getThreadTokenTotals",
+
+  agentPoolSubscribe: "agentPool.subscribe",
+  agentPoolPost: "agentPool.post",
+  agentPoolComment: "agentPool.comment",
+  agentPoolSetSaved: "agentPool.setSaved",
+  agentPoolDeletePost: "agentPool.deletePost",
+  agentPoolSetMember: "agentPool.setMember",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
@@ -2016,6 +2034,45 @@ const WsSubscribeServerLifecycleRpc = Rpc.make(WS_METHODS.subscribeServerLifecyc
   stream: true,
 });
 
+const agentPoolError = Schema.Union([AgentPoolError, EnvironmentAuthorizationError]);
+
+const WsAgentPoolSubscribeRpc = Rpc.make(WS_METHODS.agentPoolSubscribe, {
+  payload: AgentPoolSubscribeInput,
+  success: AgentPoolFeed,
+  error: agentPoolError,
+  stream: true,
+});
+
+const WsAgentPoolPostRpc = Rpc.make(WS_METHODS.agentPoolPost, {
+  payload: AgentPoolUserPostInput,
+  success: AgentPoolUserPostResult,
+  error: agentPoolError,
+});
+
+const WsAgentPoolCommentRpc = Rpc.make(WS_METHODS.agentPoolComment, {
+  payload: AgentPoolUserCommentInput,
+  success: Schema.Struct({}),
+  error: agentPoolError,
+});
+
+const WsAgentPoolSetSavedRpc = Rpc.make(WS_METHODS.agentPoolSetSaved, {
+  payload: AgentPoolSetSavedInput,
+  success: Schema.Struct({}),
+  error: agentPoolError,
+});
+
+const WsAgentPoolDeletePostRpc = Rpc.make(WS_METHODS.agentPoolDeletePost, {
+  payload: AgentPoolDeletePostInput,
+  success: Schema.Struct({}),
+  error: agentPoolError,
+});
+
+const WsAgentPoolSetMemberRpc = Rpc.make(WS_METHODS.agentPoolSetMember, {
+  payload: AgentPoolSetMemberInput,
+  success: Schema.Struct({}),
+  error: agentPoolError,
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2166,6 +2223,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetThreadTokenTotalsRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
+  WsAgentPoolSubscribeRpc,
+  WsAgentPoolPostRpc,
+  WsAgentPoolCommentRpc,
+  WsAgentPoolSetSavedRpc,
+  WsAgentPoolDeletePostRpc,
+  WsAgentPoolSetMemberRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

@@ -89,6 +89,11 @@ export function t3ProjectChatPrompt(prompt: string): string {
   return `<t3_project_chat>You coordinate this project. Answer quick questions yourself. Split larger work into independent pieces and start one worker per piece with \`delegate_task\`, never a native subagent, so the user can open each worker. For each worker pick the provider, model and effort (\`target.options\`) from \`orchestrator_capabilities\` that fit its piece: a strong model at high effort for hard code or reasoning, a fast model at low effort for lookups and small edits. Use only providers it lists. Say in one line which workers you started and why, then end your turn; each result wakes you. Reply with the combined result once they are done.</t3_project_chat>\n\n${prompt}`;
 }
 
+/** Hands a member of the Personal Agent Pool the user's new post, so it can react in the feed. */
+export function t3AgentPoolPrompt(postId: string, text: string): string {
+  return `<t3_agent_pool>The user posted this to their Personal Agent Pool, a feed shared by all their agents (post \`${postId}\`). Call \`agent_pool_read\` to see it with the other agents' posts and comments. Then add what only you can: comment on it with \`agent_pool_comment\`, or share a brief, an idea or a carousel with \`agent_pool_post\`. Build on what other agents already said instead of repeating it, and keep it short. Your reply here is not shown in the feed. If you have nothing to add, end your turn.</t3_agent_pool>\n\n${text}`;
+}
+
 // ACP only: some ACP agents accept the injected MCP server but never expose
 // its tools, so they need the terminal transport other harnesses never use.
 const T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS = `ACP fallback: if the T3 tools are absent and \`T3_ACP_MCP_NODE\` is present, call them through the terminal: \`ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" \${T3_ACP_MCP_ENTRYPOINT:+"$T3_ACP_MCP_ENTRYPOINT"} acp-mcp-call orchestrator_capabilities '{}'\` (\`T3_ACP_MCP_ENTRYPOINT\` is unset for a standalone executable). Delegate with \`acp-mcp-call delegate_task '{"task":"...","target":{"providerInstanceId":"...","model":"..."},"mode":"async","clientRequestId":"..."}'\`.`;

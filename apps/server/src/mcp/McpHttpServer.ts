@@ -85,6 +85,8 @@ import {
 } from "./toolkits/device/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import * as MemoryHandlers from "./toolkits/memory/handlers.ts";
+import * as AgentPoolHandlers from "./toolkits/agentPool/handlers.ts";
+import { AgentPoolToolkit } from "./toolkits/agentPool/tools.ts";
 import { MemoryToolkit } from "./toolkits/memory/tools.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -1248,6 +1250,8 @@ export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandl
 
 const layerMemoryToolkit = toolkitRegistration(MemoryToolkit, MemoryHandlers.layer);
 
+const layerAgentPoolToolkit = toolkitRegistration(AgentPoolToolkit, AgentPoolHandlers.layer);
+
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
@@ -1334,6 +1338,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMemoryToolkit,
+  layerAgentPoolToolkit,
 );
 
 const layerToolExposure = Layer.effect(

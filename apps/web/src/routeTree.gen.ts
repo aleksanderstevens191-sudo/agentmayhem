@@ -23,6 +23,7 @@ import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatOverviewRouteImport } from './routes/_chat.overview'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
+import { Route as ChatAgentPoolRouteImport } from './routes/_chat.agent-pool'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
@@ -122,6 +123,11 @@ const ChatOverviewRoute = ChatOverviewRouteImport.update({
 const ChatNewRoute = ChatNewRouteImport.update({
   id: '/new',
   path: '/new',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatAgentPoolRoute = ChatAgentPoolRouteImport.update({
+  id: '/agent-pool',
+  path: '/agent-pool',
   getParentRoute: () => ChatRoute,
 } as any)
 const ThreadsEnvironmentIdThreadIdRoute =
@@ -294,6 +300,7 @@ export interface FileRoutesByFullPath {
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/agent-pool': typeof ChatAgentPoolRoute
   '/new': typeof ChatNewRoute
   '/overview': typeof ChatOverviewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
@@ -339,6 +346,7 @@ export interface FileRoutesByTo {
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/agent-pool': typeof ChatAgentPoolRoute
   '/new': typeof ChatNewRoute
   '/overview': typeof ChatOverviewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
@@ -387,6 +395,7 @@ export interface FileRoutesById {
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/_chat/agent-pool': typeof ChatAgentPoolRoute
   '/_chat/new': typeof ChatNewRoute
   '/_chat/overview': typeof ChatOverviewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
@@ -436,6 +445,7 @@ export interface FileRouteTypes {
     | '/guest'
     | '/pair'
     | '/welcome'
+    | '/agent-pool'
     | '/new'
     | '/overview'
     | '/pull-requests'
@@ -481,6 +491,7 @@ export interface FileRouteTypes {
     | '/guest'
     | '/pair'
     | '/welcome'
+    | '/agent-pool'
     | '/new'
     | '/overview'
     | '/pull-requests'
@@ -528,6 +539,7 @@ export interface FileRouteTypes {
     | '/guest'
     | '/pair'
     | '/welcome'
+    | '/_chat/agent-pool'
     | '/_chat/new'
     | '/_chat/overview'
     | '/_chat/pull-requests'
@@ -678,6 +690,13 @@ declare module '@tanstack/react-router' {
       path: '/new'
       fullPath: '/new'
       preLoaderRoute: typeof ChatNewRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/agent-pool': {
+      id: '/_chat/agent-pool'
+      path: '/agent-pool'
+      fullPath: '/agent-pool'
+      preLoaderRoute: typeof ChatAgentPoolRouteImport
       parentRoute: typeof ChatRoute
     }
     '/threads/$environmentId/$threadId': {
@@ -967,6 +986,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 )
 
 interface ChatRouteChildren {
+  ChatAgentPoolRoute: typeof ChatAgentPoolRoute
   ChatNewRoute: typeof ChatNewRoute
   ChatOverviewRoute: typeof ChatOverviewRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
@@ -978,6 +998,7 @@ interface ChatRouteChildren {
 }
 
 const ChatRouteChildren: ChatRouteChildren = {
+  ChatAgentPoolRoute: ChatAgentPoolRoute,
   ChatNewRoute: ChatNewRoute,
   ChatOverviewRoute: ChatOverviewRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,
