@@ -3782,6 +3782,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             speechPhase={speechInput.state.phase}
                             level={speechInput.level}
                             startListening={startVoiceListening}
+                            cancelListening={speechInput.cancel}
                             submit={submitFromVoiceMode}
                             onStage={setVoiceModeStage}
                             onStop={stopVoiceMode}

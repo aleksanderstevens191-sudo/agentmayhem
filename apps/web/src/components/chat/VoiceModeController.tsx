@@ -21,6 +21,7 @@ export function VoiceModeController(props: {
   readonly level: number;
   /** Must be stable across renders, like the parent's other callbacks here. */
   readonly startListening: () => Promise<void>;
+  readonly cancelListening: () => void;
   readonly submit: () => void;
   readonly onStage: (stage: VoiceModeStage) => void;
   readonly onStop: () => void;
@@ -31,6 +32,7 @@ export function VoiceModeController(props: {
     speechPhase: phase,
     level,
     startListening,
+    cancelListening,
     submit,
     onStage,
     onStop,
@@ -63,15 +65,20 @@ export function VoiceModeController(props: {
       return;
     }
     if (phase !== "idle") listenRequested.current = false;
+    // A turn started from another device: drop what is being recorded until it finishes.
+    if (phase === "recording" && running && awaitingReplyAfter === null) {
+      cancelListening();
+      return;
+    }
     if (stage !== "listening" || phase !== "idle" || listenRequested.current) return;
     listenRequested.current = true;
     pause.current = INITIAL_PAUSE_STATE;
     void startListening();
-  }, [stage, phase, startListening, onStop]);
+  }, [stage, phase, running, awaitingReplyAfter, startListening, cancelListening, onStop]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches microphone levels for the pause that ends the person's turn
   useEffect(() => {
-    if (phase !== "recording") return;
+    if (phase !== "recording" || stage !== "listening") return;
     const next = nextPauseState(pause.current, level, performance.now());
     pause.current = next.state;
     if (!next.ended) return;
@@ -79,17 +86,18 @@ export function VoiceModeController(props: {
     setAwaitingReplyAfter(lastAssistantId ?? "");
     setTurnStarted(false);
     submit();
-  }, [phase, level, lastAssistantId, submit]);
+  }, [phase, stage, level, lastAssistantId, submit]);
 
   // Derived during render: a turn that started for our send.
   if (awaitingReplyAfter !== null && running && !turnStarted) setTurnStarted(true);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- gives up on a send that never started a turn
   useEffect(() => {
-    if (awaitingReplyAfter === null || turnStarted) return;
+    // Transcription and cleanup can take a while; the send happens only once they finish.
+    if (awaitingReplyAfter === null || turnStarted || phase !== "idle") return;
     const timer = window.setTimeout(() => setAwaitingReplyAfter(null), TURN_START_GRACE_MS);
     return () => window.clearTimeout(timer);
-  }, [awaitingReplyAfter, turnStarted]);
+  }, [awaitingReplyAfter, turnStarted, phase]);
 
   // Derived during render: the turn for our send finished, so pick what to read aloud.
   if (awaitingReplyAfter !== null && turnStarted && !running) {
