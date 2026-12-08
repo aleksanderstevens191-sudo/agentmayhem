@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -27,6 +28,7 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useEnvironmentProviders } from "../../state/environments";
 import { useQuietThreadShells } from "../../state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
+import { projectEnvironment } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -514,14 +516,14 @@ function FilesSection({ group }: { readonly group: SidebarProjectSnapshot }) {
   const { upload } = useUploadProjectFiles();
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const canWrite = useAtomValue(projectEnvironment.writeFile.permissionAtom(group.environmentId));
   const addFiles = async (list: FileList | null) => {
-    if (list === null || list.length === 0) return;
+    if (!canWrite || list === null || list.length === 0) return;
     setUploading(true);
     await upload({
       environmentId: group.environmentId,
       cwd: group.workspaceRoot,
       files: Array.from(list),
-      takenNames: (entries.data?.entries ?? []).map((entry) => entry.path),
     });
     setUploading(false);
   };
@@ -539,7 +541,7 @@ function FilesSection({ group }: { readonly group: SidebarProjectSnapshot }) {
           <Button
             variant="outline"
             size="xs"
-            disabled={uploading}
+            disabled={!canWrite || uploading}
             onClick={() => fileInput.current?.click()}
           >
             <PaperclipIcon aria-hidden />

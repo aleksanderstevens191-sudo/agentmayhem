@@ -95,6 +95,9 @@ function NewProjectDialog() {
   const canCreate = useAtomValue(
     projectEnvironment.createNew.permissionAtom(server?.environmentId ?? null),
   );
+  const canWrite = useAtomValue(
+    projectEnvironment.writeFile.permissionAtom(server?.environmentId ?? null),
+  );
   const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
   const { upload, writeInstructions } = useUploadProjectFiles();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -144,7 +147,7 @@ function NewProjectDialog() {
       }
     }
     if (files.length > 0) {
-      await upload({ environmentId, cwd: workspaceRoot, files, takenNames: [] });
+      await upload({ environmentId, cwd: workspaceRoot, files });
     }
     const project = await waitForProject(scopeProjectRef(environmentId, projectId)).catch(
       () => null,
@@ -328,7 +331,13 @@ function NewProjectDialog() {
             </Button>
             <Button
               type="submit"
-              disabled={server === null || !canCreate || name.trim() === "" || creating}
+              disabled={
+                server === null ||
+                !canCreate ||
+                (!canWrite && (files.length > 0 || instructions.trim() !== "")) ||
+                name.trim() === "" ||
+                creating
+              }
             >
               {creating ? "Creating…" : "Create project"}
             </Button>

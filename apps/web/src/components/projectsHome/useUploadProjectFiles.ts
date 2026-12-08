@@ -17,9 +17,7 @@ export function useUploadProjectFiles() {
     readonly environmentId: EnvironmentId;
     readonly cwd: string;
     readonly files: ReadonlyArray<File>;
-    readonly takenNames: Iterable<string>;
   }): Promise<number> => {
-    const taken = new Set([...input.takenNames].map((name) => name.toLowerCase()));
     const failed: string[] = [];
     let uploaded = 0;
     for (const file of input.files) {
@@ -27,15 +25,14 @@ export function useUploadProjectFiles() {
         failed.push(`${file.name} is over 10 MB`);
         continue;
       }
-      const name = projectUploadName(file.name, taken);
-      taken.add(name.toLowerCase());
       const result = await writeFile({
         environmentId: input.environmentId,
         input: {
           cwd: input.cwd,
-          relativePath: name,
+          relativePath: projectUploadName(file.name),
           contents: bytesToBase64(new Uint8Array(await file.arrayBuffer())),
           encoding: "base64",
+          onExists: "rename",
         },
       });
       if (result._tag === "Failure") failed.push(file.name);

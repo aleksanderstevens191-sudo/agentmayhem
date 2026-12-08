@@ -517,6 +517,8 @@ export const ProjectWriteFileInput = Schema.Struct({
   contents: Schema.String,
   /** `base64` carries uploaded binary files such as PDFs and images. */
   encoding: Schema.optional(Schema.Literals(["utf8", "base64"])),
+  /** `rename` never replaces a file: it writes `name (2).ext` and so on instead. */
+  onExists: Schema.optional(Schema.Literals(["replace", "rename"])),
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 
