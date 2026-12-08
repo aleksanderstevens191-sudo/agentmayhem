@@ -13,8 +13,10 @@ import { ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import {
+  ensureTailscaleFunnel,
   ensureTailscaleServe,
   parseTailscaleExitNode,
+  parseTailscaleFunnelUrl,
   parseTailscaleServeRootHolders,
   parseTailscaleServeRoutesTo,
   parseTailscaleSshEnabled,
@@ -247,6 +249,31 @@ describe("tailscale", () => {
     assert.isUndefined(parseTailscaleServeRoutesTo("not json", { host: "127.0.0.1", port: 3773 }));
   });
 
+  it("finds the public Funnel address that forwards to the bound address", () => {
+    const target = { host: "127.0.0.1", port: 3773 };
+    const funnel = (proxy: string, allowed: boolean) =>
+      JSON.stringify({
+        Web: { "mac.tail.ts.net:443": { Handlers: { "/": { Proxy: proxy } } } },
+        ...(allowed ? { AllowFunnel: { "mac.tail.ts.net:443": true } } : {}),
+      });
+    assert.equal(
+      parseTailscaleFunnelUrl(funnel("http://127.0.0.1:3773", true), target),
+      "https://mac.tail.ts.net",
+    );
+    // Serve alone stays on the tailnet; a funnel to another server is not ours.
+    assert.isNull(parseTailscaleFunnelUrl(funnel("http://127.0.0.1:3773", false), target));
+    assert.isNull(parseTailscaleFunnelUrl(funnel("http://127.0.0.1:3774", true), target));
+    // A funnel on another port is not one `disableTailscaleFunnel` can turn off.
+    assert.isNull(
+      parseTailscaleFunnelUrl(
+        funnel("http://127.0.0.1:3773", true).replaceAll("ts.net:443", "ts.net:8443"),
+        target,
+      ),
+    );
+    assert.isNull(parseTailscaleFunnelUrl("null", target));
+    assert.isUndefined(parseTailscaleFunnelUrl("not json", target));
+  });
+
   it("finds what holds a Serve port's root", () => {
     const target = { host: "127.0.0.1", port: 3773 };
     const status = JSON.stringify({
@@ -467,6 +494,39 @@ describe("tailscale", () => {
         Effect.exit,
       );
       assert.isTrue(Exit.isFailure(exit), "no Serve route was configured");
+    });
+  });
+
+  it.effect("returns the approval page when the tailnet has not allowed Funnel yet", () => {
+    // The CLI prints the page and then waits for approval without exiting.
+    const layer = layerSpawner(
+      ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            exitCode: Effect.never,
+            isRunning: Effect.succeed(true),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.make(
+              encoder.encode("Funnel is not enabled on your tailnet.\nTo enable, visit:\n\n  "),
+              encoder.encode("https://login.tailscale.com/f/funnel?node=n"),
+              encoder.encode("abc\n\n"),
+            ).pipe(Stream.concat(Stream.never)),
+            stderr: Stream.never,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      const approval = yield* ensureTailscaleFunnel({ localPort: 3773 }).pipe(
+        Effect.provide(layer),
+      );
+      assert.equal(approval, "https://login.tailscale.com/f/funnel?node=nabc");
     });
   });
 

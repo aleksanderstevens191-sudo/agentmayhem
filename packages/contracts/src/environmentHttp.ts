@@ -464,6 +464,24 @@ export const EnvironmentConnectReachability = Schema.Union([
 ]);
 export type EnvironmentConnectReachability = typeof EnvironmentConnectReachability.Type;
 
+/**
+ * The environment's own public https address, published through Tailscale Funnel, for apps that
+ * run in the cloud when T3 Connect is not available. `unavailable` names why it cannot be turned
+ * on; `approve` is the page where the tailnet allows Funnel.
+ */
+export const EnvironmentPublicAddress = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("on"), url: Schema.String }),
+  Schema.Struct({ status: Schema.Literal("off") }),
+  Schema.Struct({ status: Schema.Literal("approve"), url: Schema.String }),
+  Schema.Struct({
+    status: Schema.Literal("unavailable"),
+    reason: Schema.Literals(["not-installed", "signed-out", "policy", "failed"]),
+  }),
+]);
+export type EnvironmentPublicAddress = typeof EnvironmentPublicAddress.Type;
+
+export const EnvironmentPublicAddressRequest = Schema.Struct({ enabled: Schema.Boolean });
+
 /** "Tunnel connected · 4 connections · QUIC" for a healthy check. */
 export function formatConnectReachable(
   result: Extract<EnvironmentConnectReachability, { status: "reachable" }>,
@@ -966,6 +984,21 @@ class EnvironmentConnectHttpApi extends HttpApiGroup.make("connect")
     HttpApiEndpoint.post("checkReachability", "/api/connect/reachability", {
       headers: OptionalBearerHeaders,
       success: EnvironmentConnectReachability,
+      error: EnvironmentHttpCloudErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("publicAddress", "/api/connect/public-address", {
+      headers: OptionalBearerHeaders,
+      success: EnvironmentPublicAddress,
+      error: EnvironmentHttpCloudErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("setPublicAddress", "/api/connect/public-address", {
+      headers: OptionalBearerHeaders,
+      payload: EnvironmentPublicAddressRequest,
+      success: EnvironmentPublicAddress,
       error: EnvironmentHttpCloudErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )

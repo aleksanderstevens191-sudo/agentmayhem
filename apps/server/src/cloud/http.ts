@@ -19,6 +19,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as CloudLink from "./CloudLink.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
+import * as PublicAddress from "./PublicAddress.ts";
 import { canLinkHere } from "./linkChecks.ts";
 import type { RelayRequestError } from "./relayResponse.ts";
 import { traceRelayRequest } from "./traceRelayRequest.ts";
@@ -114,6 +115,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const cloudLink = yield* CloudLink.CloudLink;
     const reachability = yield* ConnectReachability.ConnectReachability;
+    const publicAddress = yield* PublicAddress.PublicAddress;
     return handlers
       .handle("linkProof", ({ payload }) =>
         Effect.gen(function* () {
@@ -139,6 +141,14 @@ export const layer = HttpApiBuilder.group(
       )
       .handle("checkReachability", () =>
         requireEnvironmentScope(AuthRelayReadScope).pipe(Effect.andThen(reachability.check)),
+      )
+      .handle("publicAddress", () =>
+        requireEnvironmentScope(AuthRelayReadScope).pipe(Effect.andThen(publicAddress.read)),
+      )
+      .handle("setPublicAddress", ({ payload }) =>
+        requireEnvironmentScope(AuthRelayWriteScope).pipe(
+          Effect.andThen(publicAddress.set(payload.enabled)),
+        ),
       )
       .handle("unlink", () =>
         requireEnvironmentScope(AuthRelayWriteScope).pipe(

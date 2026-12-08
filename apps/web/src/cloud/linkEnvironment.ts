@@ -9,6 +9,7 @@ import {
   type EnvironmentCloudLinkStateResult,
   type EnvironmentConnectReachability,
   EnvironmentHttpBadRequestError,
+  type EnvironmentPublicAddress,
   EnvironmentHttpConflictError,
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
@@ -272,6 +273,46 @@ export const checkCloudReachability: (input: {
         request: ({ client, headers }) => client.checkReachability({ headers }),
       },
       "Could not check T3 Connect.",
+    );
+  });
+
+/** The environment's own Tailscale Funnel address, used when T3 Connect is not available. */
+export const readEnvironmentPublicAddress: (input: {
+  readonly target: CloudLinkTarget;
+}) => Effect.Effect<EnvironmentPublicAddress, CloudEnvironmentLinkError, CloudLinkServices> =
+  Effect.fn("linkEnvironment.readEnvironmentPublicAddress")(function* (input: {
+    readonly target: CloudLinkTarget;
+  }) {
+    return yield* connectRequest(
+      input.target,
+      {
+        method: "GET",
+        url: (urls) => urls.publicAddress(),
+        request: ({ client, headers }) => client.publicAddress({ headers }),
+      },
+      "Could not read the public address.",
+    );
+  });
+
+export const setEnvironmentPublicAddress: (input: {
+  readonly target: CloudLinkTarget;
+  readonly enabled: boolean;
+}) => Effect.Effect<EnvironmentPublicAddress, CloudEnvironmentLinkError, CloudLinkServices> =
+  Effect.fn("linkEnvironment.setEnvironmentPublicAddress")(function* (input: {
+    readonly target: CloudLinkTarget;
+    readonly enabled: boolean;
+  }) {
+    return yield* connectRequest(
+      input.target,
+      {
+        method: "POST",
+        url: (urls) => urls.setPublicAddress(),
+        request: ({ client, headers }) =>
+          client.setPublicAddress({ headers, payload: { enabled: input.enabled } }),
+      },
+      input.enabled
+        ? "Could not turn on the public address."
+        : "Could not turn off the public address.",
     );
   });
 

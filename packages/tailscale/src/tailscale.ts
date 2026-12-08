@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off -- A synchronous PATH lookup picks the CLI before each spawn.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -28,12 +32,26 @@ const TAILSCALE_KILL_GRACE = Duration.millis(500);
 const TAILSCALE_SERVE_TIMEOUT = Duration.seconds(10);
 const TAILSCALE_PROBE_TIMEOUT = Duration.millis(2_500);
 
-const tailscaleCommandForPlatform = (platform: NodeJS.Platform): "tailscale" | "tailscale.exe" =>
-  platform === "win32" ? "tailscale.exe" : "tailscale";
+// The Mac App Store and standalone apps keep the CLI in the bundle and add nothing to PATH.
+const MAC_APP_TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+
+const onPath = (command: string) =>
+  (process.env.PATH ?? "")
+    .split(NodePath.delimiter)
+    .some((dir) => dir.length > 0 && NodeFS.existsSync(NodePath.join(dir, command)));
+
+const tailscaleCommandForPlatform = (
+  platform: NodeJS.Platform,
+): "tailscale" | "tailscale.exe" | typeof MAC_APP_TAILSCALE =>
+  platform === "win32"
+    ? "tailscale.exe"
+    : platform === "darwin" && !onPath("tailscale") && NodeFS.existsSync(MAC_APP_TAILSCALE)
+      ? MAC_APP_TAILSCALE
+      : "tailscale";
 
 const TailscaleCommandContext = {
-  executable: Schema.Literals(["tailscale", "tailscale.exe"]),
-  subcommand: Schema.Literals(["status", "serve", "debug"]),
+  executable: Schema.Literals(["tailscale", "tailscale.exe", MAC_APP_TAILSCALE]),
+  subcommand: Schema.Literals(["status", "serve", "debug", "funnel"]),
   argumentCount: Schema.Number,
 };
 
@@ -404,7 +422,7 @@ const runTailscaleCommand = Effect.fn("tailscale.runTailscaleCommand")(function*
   const executable = tailscaleCommandForPlatform(hostPlatform);
   const commandContext = {
     executable,
-    subcommand: "serve" as const,
+    subcommand: args[0] === "funnel" ? ("funnel" as const) : ("serve" as const),
     argumentCount: args.length,
   };
   const timeout = Duration.fromInputUnsafe(timeoutInput);
@@ -552,6 +570,7 @@ const TailscaleServeConfigJson = Schema.Struct({
 });
 const TailscaleServeStatusJson = Schema.Struct({
   ...TailscaleServeConfigJson.fields,
+  AllowFunnel: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
   // A Tailscale Service's routes, and those of each `tailscale serve` still running in the foreground.
   Services: Schema.optional(Schema.Record(Schema.String, TailscaleServeConfigJson)),
   Foreground: Schema.optional(Schema.Record(Schema.String, TailscaleServeConfigJson)),
@@ -778,4 +797,151 @@ export const probeTailscaleHttpsEndpoint = Effect.fn("tailscale.probeTailscaleHt
     return Option.isSome(descriptor) && descriptor.value.environmentId === input.environmentId;
   },
   Effect.orElseSucceed(() => false),
+);
+
+const urlHost = (host: string) => (host.includes(":") ? `[${host}]` : host);
+
+/** Funnel serves the public internet on 443, 8443 or 10000; this server uses 443. */
+export const TAILSCALE_FUNNEL_PORT = 443;
+// `tailscale funnel` asks the tailnet admin to allow HTTPS and Funnel at such a page, then waits.
+const TAILSCALE_APPROVAL_URL = /https:\/\/login\.tailscale\.com\/\S+/u;
+const TAILSCALE_FUNNEL_TIMEOUT = Duration.seconds(20);
+
+/** A complete approval link in `output`; one still being printed has no whitespace after it. */
+const approvalUrlIn = (output: string): string | null => {
+  const match = TAILSCALE_APPROVAL_URL.exec(output);
+  return match === null || !/\s/u.test(output.slice(match.index + match[0].length))
+    ? null
+    : match[0];
+};
+
+/**
+ * The public https address that forwards to the server bound at `target` through Funnel, null
+ * when none does, or undefined when the status cannot be read.
+ */
+export const parseTailscaleFunnelUrl = (
+  rawServeStatusJson: string,
+  target: { readonly host: string; readonly port: number },
+): string | null | undefined => {
+  const status = decodeTailscaleServeStatusJson(rawServeStatusJson);
+  if (Option.isNone(status)) return undefined;
+  const allowed = status.value?.AllowFunnel ?? {};
+  // Only the port `ensureTailscaleFunnel` publishes on, which `disableTailscaleFunnel` turns off.
+  for (const [hostPort, site] of Object.entries(status.value?.Web ?? {})) {
+    const separator = hostPort.lastIndexOf(":");
+    if (Number(hostPort.slice(separator + 1)) !== TAILSCALE_FUNNEL_PORT) continue;
+    const proxy = site.Handlers?.["/"]?.Proxy;
+    if (allowed[hostPort] !== true || proxy === undefined) continue;
+    if (reachesTarget(expandProxy(proxy), target) === undefined) continue;
+    return new URL(`https://${hostPort.slice(0, separator)}`).origin;
+  }
+  return null;
+};
+
+export const readTailscaleFunnelUrl = (target: { readonly host: string; readonly port: number }) =>
+  readTailscaleOutput("serve", ["serve", "status", "--json"]).pipe(
+    Effect.flatMap((status) => {
+      const url = parseTailscaleFunnelUrl(status, target);
+      return url === undefined
+        ? Effect.fail(new TailscaleStatusParseError({ cause: "unreadable serve status" }))
+        : Effect.succeed(url);
+    }),
+  );
+
+/**
+ * Publishes the server at `localHost:localPort` on the internet through Funnel. Returns the page
+ * the tailnet admin approves Funnel at when the tailnet does not allow it yet, else null.
+ */
+export const ensureTailscaleFunnel = Effect.fn("tailscale.ensureTailscaleFunnel")(
+  function* (input: {
+    readonly localPort: number;
+    readonly localHost?: string;
+  }): Effect.fn.Return<
+    string | null,
+    TailscaleCommandError,
+    ChildProcessSpawner.ChildProcessSpawner
+  > {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const executable = tailscaleCommandForPlatform(yield* HostProcess.Platform);
+    const args = [
+      "funnel",
+      "--bg",
+      `--https=${TAILSCALE_FUNNEL_PORT}`,
+      `http://${urlHost(input.localHost ?? "127.0.0.1")}:${input.localPort}`,
+    ];
+    const commandContext = {
+      executable,
+      subcommand: "funnel" as const,
+      argumentCount: args.length,
+    };
+    return yield* Effect.gen(function* () {
+      const child = yield* spawner
+        .spawn(ChildProcess.make(executable, args, { forceKillAfter: TAILSCALE_KILL_GRACE }))
+        .pipe(
+          Effect.mapError((cause) => new TailscaleCommandSpawnError({ ...commandContext, cause })),
+          Effect.catchDefect((cause) =>
+            Effect.fail(new TailscaleCommandSpawnError({ ...commandContext, cause })),
+          ),
+        );
+      // The approval prompt never exits on its own, so the first link ends the command.
+      const approvalUrl = Stream.merge(child.stdout, child.stderr).pipe(
+        Stream.decodeText(),
+        Stream.scan(
+          () => "",
+          (seen, chunk) => (seen + chunk).slice(-4_096),
+        ),
+        Stream.map(approvalUrlIn),
+        Stream.filter((url) => url !== null),
+        Stream.runHead,
+        Effect.map(Option.getOrNull),
+      );
+      const exited = child.exitCode.pipe(
+        Effect.flatMap((exitCode) =>
+          Number(exitCode) === 0
+            ? Effect.succeed(null)
+            : Effect.fail(
+                new TailscaleCommandExitError({
+                  ...commandContext,
+                  exitCode: Number(exitCode),
+                  stderrLength: 0,
+                }),
+              ),
+        ),
+      );
+      return yield* Effect.raceFirst(
+        approvalUrl.pipe(
+          Effect.filterOrElse(
+            (url) => url !== null,
+            () => Effect.never,
+          ),
+        ),
+        exited,
+      ).pipe(
+        Effect.mapError((cause) =>
+          cause._tag === "TailscaleCommandExitError"
+            ? cause
+            : new TailscaleCommandOutputError({ ...commandContext, cause }),
+        ),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.timeout(TAILSCALE_FUNNEL_TIMEOUT),
+      Effect.catchTags({
+        TimeoutError: (cause) =>
+          Effect.fail(
+            new TailscaleCommandTimeoutError({
+              ...commandContext,
+              timeoutMs: Duration.toMillis(TAILSCALE_FUNNEL_TIMEOUT),
+              cause,
+            }),
+          ),
+      }),
+    );
+  },
+);
+
+/** Takes the server off the internet; Funnel's web handler on its port goes with it. */
+export const disableTailscaleFunnel = runTailscaleCommand(
+  ["funnel", `--https=${TAILSCALE_FUNNEL_PORT}`, "off"],
+  TAILSCALE_SERVE_TIMEOUT,
 );
