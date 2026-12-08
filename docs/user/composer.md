@@ -126,6 +126,16 @@ returns to the remembered selection.
 
 Leaving reasoning level or service tier unset uses the provider's own configuration.
 
+## Auto model
+
+Turn on **Auto** at the bottom of the model menu on a new thread, and the first
+message picks the model and reasoning effort: a fast model for quick questions, a
+stronger one with more effort for hard work. It chooses among the providers you
+are signed in to, skipping any that hit a usage limit. Your text generation model
+makes the choice, and the thread then shows the model it picked. Picking a model
+by hand turns Auto off. Auto stays on for new threads on this device until you
+turn it off. Web and desktop only.
+
 ## Quote an assistant response
 
 On web and desktop, select text within one assistant response and choose

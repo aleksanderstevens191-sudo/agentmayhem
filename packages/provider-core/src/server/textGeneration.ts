@@ -114,7 +114,23 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+/** Picks the model and reasoning effort for a new thread from `prompt`'s candidate list. */
+export interface ModelChoiceGenerationInput {
+  cwd: string;
+  prompt: string;
+  modelSelection: ModelSelection;
+}
+
+export interface ModelChoiceGenerationResult {
+  model: string;
+  effort: string;
+}
+
 export interface ProviderTextGeneration {
+  readonly generateModelChoice: (
+    input: ModelChoiceGenerationInput,
+  ) => Effect.Effect<ModelChoiceGenerationResult, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

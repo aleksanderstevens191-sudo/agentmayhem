@@ -20,6 +20,7 @@ import {
 } from "./textGenerationUtils.ts";
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
+export const ModelChoiceOutput = Schema.Struct({ model: Schema.String, effort: Schema.String });
 
 export type Operation = keyof ProviderTextGeneration;
 
@@ -194,6 +195,18 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     });
   });
 
+  const generateModelChoice: ProviderTextGeneration["generateModelChoice"] = Effect.fn(
+    `${name}.generateModelChoice`,
+  )(function* (input) {
+    return yield* run({
+      operation: "generateModelChoice",
+      cwd: input.cwd,
+      prompt: input.prompt,
+      outputSchema: ModelChoiceOutput,
+      modelSelection: input.modelSelection,
+    });
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -201,5 +214,6 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateModelChoice,
   } satisfies ProviderTextGeneration;
 }

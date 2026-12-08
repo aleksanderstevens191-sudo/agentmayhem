@@ -2164,6 +2164,7 @@ export const layerWsRpc = (
                           interactionMode: input.interactionMode,
                           workspaceStrategy: input.workspaceStrategy,
                           ...(input.tags === undefined ? {} : { tags: input.tags }),
+                          ...(input.autoModel === undefined ? {} : { autoModel: input.autoModel }),
                           ...(input.initialMessage === undefined
                             ? {}
                             : {

@@ -57,6 +57,7 @@ const dependencies = Layer.mergeAll(
     TextGeneration.TextGeneration,
     TextGeneration.TextGeneration.of({
       generateCommitMessage: () => Effect.die("not used"),
+      generateModelChoice: () => Effect.die("unused"),
       generatePrContent: () => Effect.die("not used"),
       generateBranchName: () => Effect.die("not used"),
       generateThreadTitle: () => Effect.die("not used"),
