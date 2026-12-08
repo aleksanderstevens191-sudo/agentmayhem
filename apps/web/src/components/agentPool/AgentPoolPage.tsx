@@ -19,21 +19,25 @@ import {
   Trash2Icon,
   UsersIcon,
 } from "lucide-react";
-import { useState } from "react";
+import * as Schema from "effect/Schema";
+import { useId, useState } from "react";
 
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useQuietThreadShells } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
+import { resolveEnvironmentOptionLabel } from "../BranchToolbar.logic";
 import { openUseInAnotherApp } from "../mcp/UseInAnotherAppDialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
@@ -44,14 +48,75 @@ import {
   filterAgentPoolPosts,
 } from "./AgentPool.logic";
 
+const PICKED_SERVER_KEY = "agent-pool:server";
+const PickedServerSchema = Schema.NullOr(Schema.String);
+
+/** Connected servers the pool can live on, this computer first. */
+function usePoolServers() {
+  const { environments } = useEnvironments();
+  return environments
+    .filter((environment) => environment.connection.phase === "connected")
+    .map((environment) => {
+      const isPrimary = environment.entry.target._tag === "PrimaryConnectionTarget";
+      return {
+        environmentId: environment.environmentId,
+        isPrimary,
+        label: resolveEnvironmentOptionLabel({
+          isPrimary,
+          environmentId: environment.environmentId,
+          runtimeLabel: environment.label,
+        }),
+      };
+    })
+    .toSorted((left, right) =>
+      left.isPrimary === right.isPrimary
+        ? left.label.localeCompare(right.label)
+        : left.isPrimary
+          ? -1
+          : 1,
+    );
+}
+
 export function AgentPoolPage() {
-  const environmentId = usePrimaryEnvironmentId();
+  const id = useId();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const servers = usePoolServers();
+  const [picked, setPicked] = useLocalStorage(PICKED_SERVER_KEY, null, PickedServerSchema);
+  // A saved server that is offline or removed falls back to this computer.
+  const environmentId =
+    servers.find((option) => option.environmentId === picked)?.environmentId ??
+    primaryEnvironmentId ??
+    servers[0]?.environmentId ??
+    null;
   return (
     <AppRouteModal label="Personal Agent Pool">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex min-h-12 shrink-0 items-center gap-2 border-b ps-5 pe-2">
           <UsersIcon className="size-4 text-muted-foreground" />
           <h1 className="min-w-0 flex-1 truncate text-sm font-medium">Personal Agent Pool</h1>
+          {environmentId && servers.length > 1 ? (
+            <Select
+              value={environmentId}
+              onValueChange={(value) => {
+                if (value !== null) setPicked(value);
+              }}
+            >
+              <SelectTrigger id={`${id}-server`} size="xs" aria-label="Server" className="w-auto">
+                <SelectValue>
+                  {(value: EnvironmentId) =>
+                    servers.find((option) => option.environmentId === value)?.label
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {servers.map((option) => (
+                  <SelectItem key={option.environmentId} value={option.environmentId}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          ) : null}
           {environmentId ? (
             <Button variant="ghost" size="xs" onClick={() => openUseInAnotherApp(environmentId)}>
               <PlugIcon />
@@ -61,7 +126,9 @@ export function AgentPoolPage() {
           <AppRouteModalClose />
         </header>
         <ScrollArea className="min-h-0 flex-1">
-          {environmentId ? <AgentPoolFeedView environmentId={environmentId} /> : null}
+          {environmentId ? (
+            <AgentPoolFeedView key={environmentId} environmentId={environmentId} />
+          ) : null}
         </ScrollArea>
       </div>
     </AppRouteModal>
