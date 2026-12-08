@@ -209,7 +209,8 @@ const probeClickTarget = (element: unknown): BrowserAgentSafety.ClickTarget => {
   const kind = (control.type ?? "").toLowerCase();
   const submitsForm =
     form !== null &&
-    ((control.tagName === "BUTTON" && (kind === "" || kind === "submit")) ||
+    (control.tagName === "FORM" ||
+      (control.tagName === "BUTTON" && (kind === "" || kind === "submit")) ||
       (control.tagName === "INPUT" && (kind === "submit" || kind === "image")));
   const formHasSecret =
     form !== null &&
@@ -254,6 +255,42 @@ const assertClickAllowed = async (
   const kind = BrowserAgentSafety.sensitiveClickKind(clickTarget);
   if (kind !== null)
     throw refused(BrowserAgentSafety.sensitiveClickMessage(kind, clickTarget.label));
+};
+
+const ACTIVATION_KEYS = new Set(["Enter", "NumpadEnter", " ", "Space"]);
+
+/** Enter and Space activate the focused control, and Enter submits the focused field's form. */
+const assertKeyAllowed = async (page: Page, input: PreviewAutomationPressInput) => {
+  if (input.confirmed === true || !ACTIVATION_KEYS.has(input.key)) return;
+  const focused = page.locator("*:focus").last();
+  if ((await focused.count()) === 0) return;
+  const handle = await focused.evaluateHandle((element, enter) => {
+    const field = element as unknown as {
+      readonly tagName: string;
+      readonly form?: { readonly querySelector: (selector: string) => unknown } | null;
+      readonly closest: (selector: string) => unknown;
+    };
+    const control = field.closest(
+      "button,a,[role=button],[role=link],[role=menuitem],input[type=submit],input[type=button],input[type=image]",
+    );
+    if (control !== null || !enter || field.tagName === "TEXTAREA") return control;
+    const form = (field.form ?? field.closest("form")) as typeof field.form;
+    if (!form) return null;
+    return (
+      form.querySelector(
+        "button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]",
+      ) ?? form
+    );
+  }, input.key.endsWith("Enter"));
+  try {
+    const element = handle.asElement();
+    const target = element === null ? null : await element.evaluate(probeClickTarget);
+    if (target === null) return;
+    const kind = BrowserAgentSafety.sensitiveClickKind(target);
+    if (kind !== null) throw refused(BrowserAgentSafety.sensitiveClickMessage(kind, target.label));
+  } finally {
+    await handle.dispose();
+  }
 };
 
 const assertTypingAllowed = async (target: Locator, timeout: number) => {
@@ -1010,6 +1047,7 @@ export const setInputFiles = async (page: Page, input: PreviewAutomationUploadIn
 };
 
 export const press = async (page: Page, input: PreviewAutomationPressInput) => {
+  await assertKeyAllowed(page, input);
   await page.keyboard.press([...(input.modifiers ?? []), input.key].join("+"));
 };
 

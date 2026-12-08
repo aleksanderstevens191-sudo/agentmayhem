@@ -410,6 +410,12 @@ export const PreviewAutomationPressInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
   key: Schema.String.check(Schema.isTrimmed()).check(Schema.isNonEmpty()),
   modifiers: Schema.optional(Schema.Array(Schema.Literals(["Alt", "Control", "Meta", "Shift"]))),
+  confirmed: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "True only after the user approved this exact purchase, payment, send, post, or delete in their own message.",
+    }),
+  ),
 });
 export type PreviewAutomationPressInput = typeof PreviewAutomationPressInput.Type;
 
