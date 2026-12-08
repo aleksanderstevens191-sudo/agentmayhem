@@ -515,6 +515,8 @@ export const ProjectWriteFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_WRITE_FILE_PATH_MAX_LENGTH)),
   contents: Schema.String,
+  /** `base64` carries uploaded binary files such as PDFs and images. */
+  encoding: Schema.optional(Schema.Literals(["utf8", "base64"])),
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 

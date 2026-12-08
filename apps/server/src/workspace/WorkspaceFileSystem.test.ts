@@ -820,6 +820,27 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         }),
     );
 
+    it.effect("writes uploaded binary files sent as base64", () =>
+      Effect.gen(function* () {
+        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        const bytes = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x0a]);
+
+        yield* workspaceFileSystem.writeFile({
+          cwd,
+          relativePath: "files/brief.pdf",
+          contents: Buffer.from(bytes).toString("base64"),
+          encoding: "base64",
+        });
+
+        expect(
+          Uint8Array.from(yield* fileSystem.readFile(path.join(cwd, "files/brief.pdf"))),
+        ).toEqual(bytes);
+      }),
+    );
+
     it.effect("writes files that sit beside git's folders", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
