@@ -103,11 +103,10 @@ jobs:
           update="$RUNNER_TEMP/update"
           gh release upload "$tag" "$update"/*.zip* --clobber
           gh release upload "$tag" "$update/latest-mac.yml" --clobber
-          keep="$(cd "$update" && ls)"
-          gh release view "$tag" --json assets --jq '.assets[].name' | while read -r name; do
-            case "$name" in
-              *.zip | *.zip.blockmap)
-                grep -qxF "$name" <<<"$keep" || gh release delete-asset "$tag" "$name" --yes
-                ;;
-            esac
-          done
+          # Keep the last few zips: an app that saw an older update may download it later.
+          gh release view "$tag" --json assets \
+            --jq '[.assets[] | select(.name | endswith(".zip"))] | sort_by(.createdAt) | reverse | .[3:][].name' |
+            while read -r zip; do
+              gh release delete-asset "$tag" "$zip" --yes
+              gh release delete-asset "$tag" "$zip.blockmap" --yes || true
+            done
