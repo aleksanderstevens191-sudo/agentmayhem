@@ -23,6 +23,7 @@ import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import {
   ComposerEffortColumn,
   ComposerPickerFooter,
@@ -145,6 +146,9 @@ export function ComposerControlsBar(props: {
     measuredHiddenBlockCount,
   });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
+  const autoModelSetting = useClientSettings((settings) => settings.autoModel);
+  const autoModelApplies = routeKind === "draft" && multipleModelSelections === null;
+  const autoModelOn = autoModelApplies && autoModelSetting;
   const applyThreadModelPick = useApplyThreadModelPick();
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
   const traitsInput = resolveComposerTraitsInput({
@@ -194,7 +198,11 @@ export function ComposerControlsBar(props: {
       multipleModelSelections={multipleModelSelections}
       onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
       selectedModelSelection={selectedModelSelection}
-      onProviderModelSelect={onProviderModelSelect}
+      onProviderModelSelect={(instanceId, model, options) => {
+        // Picking a model by hand means this thread should use it.
+        if (autoModelOn) void updateClientSettings({ autoModel: false });
+        onProviderModelSelect(instanceId, model, options);
+      }}
       activeInstanceId={
         providerCatalogPending
           ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)
@@ -216,8 +224,9 @@ export function ComposerControlsBar(props: {
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
-      triggerSuffix={effort.suffix}
-      triggerDetail={effort.detail}
+      {...(autoModelOn
+        ? { triggerLabel: "Auto", triggerDetail: "Picks the model and effort when you send" }
+        : { triggerSuffix: effort.suffix, triggerDetail: effort.detail })}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
@@ -228,6 +237,14 @@ export function ComposerControlsBar(props: {
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
+          autoModel={
+            autoModelApplies
+              ? {
+                  on: autoModelOn,
+                  onChange: (on) => void updateClientSettings({ autoModel: on }),
+                }
+              : undefined
+          }
         />
       }
       terminalOpen={terminalOpen}

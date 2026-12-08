@@ -2,6 +2,7 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import {
   CommandId,
   type ChatAttachment,
@@ -17,6 +18,7 @@ import {
   type ProviderInteractionMode,
   ProjectId,
   type RunId,
+  resolveProjectProviderInstanceEnabled,
   type RuntimeMode,
   type ScheduledTaskId,
   ThreadId,
@@ -49,6 +51,11 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import {
+  autoModelCandidates,
+  buildAutoModelPrompt,
+  resolveAutoModelReply,
+} from "../textGeneration/AutoModelChoice.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -94,6 +101,8 @@ export interface ThreadLaunchInput {
   readonly interactionMode: ProviderInteractionMode;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly tags?: ReadonlyArray<string>;
+  /** Replace `modelSelection` with the model and effort the text generation model picks. */
+  readonly autoModel?: boolean;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
     readonly ref: {
@@ -1026,8 +1035,58 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // Falls back to the sent selection on any failure; Auto must never block a launch.
+  const withAutoModel = Effect.fn("ThreadLaunchService.withAutoModel")(function* (
+    request: ThreadLaunchInput,
+  ) {
+    const receipt = yield* readReceipt(request, request.commandId);
+    if (Option.isSome(receipt)) {
+      // A retried launch keeps the model Auto already gave its thread.
+      const threadId =
+        receipt.value.status === "accepted" && receipt.value.commandType === "thread.create"
+          ? receipt.value.threadId
+          : undefined;
+      const shell = threadId ? yield* threads.getThreadShell(threadId) : null;
+      return shell === null ? request : { ...request, modelSelection: shell.modelSelection };
+    }
+    const message = request.initialMessage?.text.trim() ?? "";
+    if (message === "") return request;
+    const project = yield* projects.getById(request.projectId);
+    if (Option.isNone(project)) return request;
+    const rawSettings = yield* serverSettings.getSettings;
+    const settings = resolveProjectSettings(rawSettings, request.projectId).settings;
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const candidates = autoModelCandidates(
+      yield* providerRegistry.getProviders,
+      (provider, model) =>
+        resolveProjectProviderInstanceEnabled(
+          rawSettings,
+          request.projectId,
+          provider.instanceId,
+        ) && !exhaustedUsageWindow(provider, now, model),
+    );
+    if (candidates.length === 0) return request;
+    const reply = yield* textGeneration.generateModelChoice({
+      cwd: project.value.workspaceRoot,
+      prompt: buildAutoModelPrompt(message, candidates),
+      modelSelection: settings.textGenerationModelSelection,
+      projectId: request.projectId,
+    });
+    const chosen = resolveAutoModelReply(reply, candidates);
+    return chosen === null ? request : { ...request, modelSelection: chosen };
+  });
+
   const launch: ThreadLaunchService["Service"]["launch"] = Effect.fn("ThreadLaunchService.launch")(
-    function* (request) {
+    function* (sent) {
+      const request =
+        sent.autoModel === true
+          ? yield* withAutoModel(sent).pipe(
+              Effect.tapCause((cause) =>
+                Effect.logWarning("Auto model choice failed; using the sent model.", cause),
+              ),
+              Effect.orElseSucceed(() => sent),
+            )
+          : sent;
       // Scratch has no Git repository. Normalize before folder allocation so
       // durable preparation and retries use the thread's own Scratch folder.
       const input: ThreadLaunchInput =

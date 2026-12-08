@@ -3827,6 +3827,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
   tags: Schema.optional(Schema.Array(ThreadTag)),
+  /** Let the server pick the model and effort from the first message. */
+  autoModel: Schema.optional(Schema.Boolean),
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),
