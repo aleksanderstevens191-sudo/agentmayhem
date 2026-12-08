@@ -5,6 +5,7 @@ import {
   resolveAgentReadiness,
   selectProjectThreads,
   sortProjectAgents,
+  splitProjectChat,
 } from "./ProjectsHome.logic";
 
 const env = EnvironmentId.make("env-1");
@@ -69,5 +70,35 @@ describe("selectProjectThreads", () => {
     expect(
       selectProjectThreads([{ environmentId: env, projectId: "p1" }], threads).map((t) => t.id),
     ).toEqual(["new", "old"]);
+  });
+});
+
+describe("splitProjectChat", () => {
+  it("separates the newest tagged chat and its workers from other threads", () => {
+    const thread = (id: string, tags: string[] = [], parentThreadId: string | null = null) => ({
+      id,
+      environmentId: env,
+      lineage: { parentThreadId },
+      source: { tags },
+    });
+    const chat = thread("chat", ["project-chat"]);
+    const olderChat = thread("old-chat", ["project-chat"]);
+    const worker = thread("worker", [], "chat");
+    const sameIdElsewhere = { ...thread("elsewhere", [], "chat"), environmentId: other };
+    const plain = thread("plain");
+
+    const split = splitProjectChat([chat, worker, sameIdElsewhere, plain, olderChat]);
+
+    expect(split.chat?.id).toBe("chat");
+    expect(split.workers.map((t) => t.id)).toEqual(["worker"]);
+    expect(split.others.map((t) => t.id)).toEqual(["elsewhere", "plain", "old-chat"]);
+  });
+
+  it("finds no chat in a project without one", () => {
+    const split = splitProjectChat([
+      { id: "a", environmentId: env, lineage: { parentThreadId: null }, source: {} },
+    ]);
+    expect(split).toMatchObject({ chat: null, workers: [] });
+    expect(split.others).toHaveLength(1);
   });
 });
