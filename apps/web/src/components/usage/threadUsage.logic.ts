@@ -80,8 +80,13 @@ export function threadUsageRows(
     }
     byThread.set(entry.threadId, row);
   }
+  // The account totals include threads the list leaves out, such as archived ones.
   let totalTokens = 0;
-  for (const row of byThread.values()) totalTokens += row.tokens;
+  for (const account of totals?.accountTotals ?? []) {
+    if (instanceId === null || account.providerInstanceId === instanceId) {
+      totalTokens += account.tokens;
+    }
+  }
   const rows = [...byThread]
     .map(([threadId, row]) => ({
       threadId,

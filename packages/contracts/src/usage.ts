@@ -181,6 +181,11 @@ export type ThreadTokenTotalsInput = typeof ThreadTokenTotalsInput.Type;
 /** Tokens each thread spent per provider instance, from providers that report per-turn totals. */
 export const ThreadTokenTotals = Schema.Struct({
   readAt: Schema.String,
+  /** Each account's whole total, including threads left out of `entries`. */
+  accountTotals: ForwardCompatibleArray(
+    Schema.Struct({ providerInstanceId: ProviderInstanceId, tokens: NonNegativeInt }),
+  ),
+  /** The heaviest unarchived threads per account. */
   entries: ForwardCompatibleArray(
     Schema.Struct({
       threadId: ThreadId,

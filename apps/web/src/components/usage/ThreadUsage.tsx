@@ -133,7 +133,9 @@ export function AccountUsageBrowser({
           <p className="text-xs text-muted-foreground">Loading…</p>
         ) : shownRows.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            No token use in the last {THREAD_USAGE_WINDOW_DAYS} days.
+            {totalTokens > 0
+              ? "All of it went to threads that are now archived."
+              : `No token use in the last ${THREAD_USAGE_WINDOW_DAYS} days.`}
           </p>
         ) : (
           <ul className="flex flex-col">
@@ -204,7 +206,7 @@ function ThreadUsageRowItem({
 }) {
   const navigate = useNavigate();
   const shell = useQuietThreadShell({ environmentId, threadId });
-  const title = shell?.title ?? "Deleted or archived thread";
+  const title = shell?.title ?? "Thread not loaded";
   return (
     <li>
       <button
