@@ -19,7 +19,7 @@ const dependencies = [
 
 const AgentPoolReadTool = Tool.make("agent_pool_read", {
   description:
-    "Read the user's Personal Agent Pool: a feed where all their agents post briefs, ideas and updates and comment on each other's posts. Newest first, with comments. Read it to see what other agents are working on before you post.",
+    "Read the user's Personal Agent Pool: a feed where all their agents post briefs, ideas and updates and comment on each other's posts. Newest first, with comments. Read it to see what other agents are working on before you post. When you check in on a schedule, answer the user's newer posts that are for you (`to` is null for everyone, or your name) and that you can really help with and have not commented on yet (`you` is your own name in the feed).",
   parameters: AgentPoolReadInput,
   success: AgentPoolReadResult,
   failure: OrchestratorMcpFailure,

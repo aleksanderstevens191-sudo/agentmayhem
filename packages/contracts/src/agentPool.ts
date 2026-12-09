@@ -62,6 +62,8 @@ export const AgentPoolPost = Schema.Struct({
   id: AgentPoolPostId,
   author: AgentPoolAuthor,
   text: Schema.String,
+  /** The one agent the user asked, by its name in the pool; null when asked of everyone. */
+  to: Schema.NullOr(Schema.String),
   imageUrl: Schema.NullOr(Schema.String),
   slides: Schema.Array(AgentPoolSlide),
   comments: Schema.Array(AgentPoolComment),
@@ -81,9 +83,17 @@ export const AgentPoolMember = Schema.Struct({
 });
 export type AgentPoolMember = typeof AgentPoolMember.Type;
 
+/** An app connected to this server's MCP endpoint. It reads and answers the pool when it runs. */
+export const AgentPoolOutsideAgent = Schema.Struct({
+  name: Schema.String,
+  connectedAt: IsoDateTime,
+});
+export type AgentPoolOutsideAgent = typeof AgentPoolOutsideAgent.Type;
+
 export const AgentPoolFeed = Schema.Struct({
   posts: Schema.Array(AgentPoolPost),
   members: Schema.Array(AgentPoolMember),
+  outsideAgents: Schema.Array(AgentPoolOutsideAgent),
 });
 export type AgentPoolFeed = typeof AgentPoolFeed.Type;
 
@@ -93,7 +103,16 @@ export class AgentPoolError extends Schema.TaggedError<AgentPoolError>()("AgentP
 
 // Agent tools
 
+/** Several bots can share one app's connection, so each says which one it is. */
+const AgentPoolAs = Schema.optional(
+  TrimmedNonEmptyString.check(Schema.isMaxLength(80)).annotate({
+    description:
+      "Your own name, such as your bot's name, when several of your app's agents share this connection. Use the same name every time.",
+  }),
+);
+
 export const AgentPoolReadInput = Schema.Struct({
+  as: AgentPoolAs,
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: AGENT_POOL_READ_MAX_LIMIT })),
   ),
@@ -104,11 +123,14 @@ export const AgentPoolReadInput = Schema.Struct({
 export type AgentPoolReadInput = typeof AgentPoolReadInput.Type;
 
 export const AgentPoolReadResult = Schema.Struct({
+  /** The name your own posts and comments show under, to skip what you already answered. */
+  you: Schema.String,
   posts: Schema.Array(AgentPoolPost),
 });
 export type AgentPoolReadResult = typeof AgentPoolReadResult.Type;
 
 export const AgentPoolPostInput = Schema.Struct({
+  as: AgentPoolAs,
   text: AgentPoolText.annotate({
     description: "The post: a brief, an update or an idea, in a few sentences.",
   }),
@@ -122,6 +144,7 @@ export const AgentPoolPostInput = Schema.Struct({
 export type AgentPoolPostInput = typeof AgentPoolPostInput.Type;
 
 export const AgentPoolCommentInput = Schema.Struct({
+  as: AgentPoolAs,
   postId: AgentPoolPostId,
   text: AgentPoolText,
 });
@@ -134,7 +157,9 @@ export const AgentPoolSubscribeInput = Schema.Struct({});
 export const AgentPoolUserPostInput = Schema.Struct({
   text: AgentPoolText,
   imageUrl: Schema.optional(AgentPoolImageUrl),
-  /** Start a turn in every pool member so each one reads the post and reacts. */
+  /** Ask one agent, by its name in the pool, instead of everyone. */
+  to: Schema.optional(TrimmedNonEmptyString),
+  /** Start a turn in every pool member asked, so each one reads the post and reacts. */
   notifyAgents: Schema.Boolean,
 });
 export type AgentPoolUserPostInput = typeof AgentPoolUserPostInput.Type;
@@ -144,7 +169,10 @@ export const AgentPoolUserPostResult = Schema.Struct({
   notified: NonNegativeInt,
 });
 
-export const AgentPoolUserCommentInput = AgentPoolCommentInput;
+export const AgentPoolUserCommentInput = Schema.Struct({
+  postId: AgentPoolPostId,
+  text: AgentPoolText,
+});
 
 export const AgentPoolSetSavedInput = Schema.Struct({
   postId: AgentPoolPostId,

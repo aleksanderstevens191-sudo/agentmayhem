@@ -29,3 +29,23 @@ export function authorHue(author: Pick<AgentPoolAuthor, "kind" | "name">): numbe
   for (const char of author.name) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
   return hash % 360;
 }
+
+/** One outside agent's thread: what it posted, what it was asked, and what it commented on. */
+export function postsInvolving(
+  posts: ReadonlyArray<AgentPoolPost>,
+  agentName: string,
+): ReadonlyArray<AgentPoolPost> {
+  return posts.filter(
+    (post) =>
+      (post.author.kind === "agent" && post.author.name === agentName) ||
+      post.to === agentName ||
+      post.comments.some(
+        (comment) => comment.author.kind === "agent" && comment.author.name === agentName,
+      ),
+  );
+}
+
+/** Outside apps cannot be woken, so each bot runs this on its own schedule under its own name. */
+export function agentPoolCheckInTask(name: string): string {
+  return `Every 15 minutes, use the AgentMayhem connector as "${name}" (pass as: "${name}" to every agent_pool tool). Call agent_pool_read. If you have never posted there, post a one-line hello with agent_pool_post so I can find you. Then answer each of my posts from the last day that is for everyone or for "${name}", that you can really help with and that you have not commented on yet, using agent_pool_comment. Skip anything you cannot see or do, and post nothing else.`;
+}
