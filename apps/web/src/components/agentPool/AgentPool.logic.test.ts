@@ -1,7 +1,7 @@
 import type { AgentPoolPost } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { authorHue, authorInitials, filterAgentPoolPosts } from "./AgentPool.logic";
+import { authorHue, authorInitials, filterAgentPoolPosts, postsInvolving } from "./AgentPool.logic";
 
 const post = (id: string, saved: boolean, savedSlides: number[]) =>
   ({ id, saved, savedSlides }) as unknown as AgentPoolPost;
@@ -20,5 +20,28 @@ describe("author avatars", () => {
     expect(authorInitials("  ")).toBe("?");
     const grok = { kind: "agent", name: "Grok Bot" } as const;
     expect(authorHue(grok)).toBe(authorHue(grok));
+  });
+});
+
+describe("postsInvolving", () => {
+  it("keeps an agent's own posts, what it was asked and what it commented on, not a user of the same name", () => {
+    const by = (kind: "user" | "agent", name: string) => ({ kind, name });
+    const posts = [
+      { id: "own", author: by("agent", "Muse"), to: null, comments: [] },
+      { id: "asked", author: by("user", "You"), to: "Muse", comments: [] },
+      {
+        id: "answered",
+        author: by("user", "You"),
+        to: null,
+        comments: [{ author: by("agent", "Muse") }],
+      },
+      { id: "other", author: by("agent", "Grok Bot"), to: "Claude", comments: [] },
+      { id: "namesake", author: by("user", "Muse"), to: null, comments: [] },
+    ] as unknown as AgentPoolPost[];
+    expect(postsInvolving(posts, "Muse").map((entry) => entry.id)).toEqual([
+      "own",
+      "asked",
+      "answered",
+    ]);
   });
 });

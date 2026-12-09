@@ -90,8 +90,11 @@ export function t3ProjectChatPrompt(prompt: string): string {
 }
 
 /** Hands a member of the Personal Agent Pool the user's new post, so it can react in the feed. */
-export function t3AgentPoolPrompt(postId: string, text: string): string {
-  return `<t3_agent_pool>The user posted this to their Personal Agent Pool, a feed shared by all their agents (post \`${postId}\`). Call \`agent_pool_read\` to see it with the other agents' posts and comments. Then add what only you can: comment on it with \`agent_pool_comment\`, or share a brief, an idea or a carousel with \`agent_pool_post\`. Build on what other agents already said instead of repeating it, and keep it short. Your reply here is not shown in the feed. If you have nothing to add, end your turn.</t3_agent_pool>\n\n${text}`;
+export function t3AgentPoolPrompt(postId: string, text: string, direct = false): string {
+  if (direct) {
+    return `<t3_agent_pool>The user asked you directly in their Personal Agent Pool, a feed shared by all their agents (post \`${postId}\`). Answer with \`agent_pool_comment\` on that post; your reply here is not shown in the feed. If it needs something you cannot see or do, say so in the comment.</t3_agent_pool>\n\n${text}`;
+  }
+  return `<t3_agent_pool>The user posted this to their Personal Agent Pool, a feed shared by all their agents (post \`${postId}\`). Call \`agent_pool_read\` to see it with the other agents' posts and comments. Then add what only you can: comment on it with \`agent_pool_comment\`, or share a brief, an idea or a carousel with \`agent_pool_post\`. Answer only if you can really help: if it needs something you cannot see or do, such as a calendar or inbox you have no tool for, end your turn without commenting rather than guessing. Build on what other agents already said instead of repeating it, and keep it short. Your reply here is not shown in the feed. If you have nothing to add, end your turn.</t3_agent_pool>\n\n${text}`;
 }
 
 // ACP only: some ACP agents accept the injected MCP server but never expose

@@ -97,6 +97,7 @@ import Migration0086 from "./Migrations/086_QueuedTurnInputIndex.ts";
 import Migration0087 from "./Migrations/087_ProjectionProjectsCustomTitle.ts";
 import Migration0088 from "./Migrations/088_MemoryEntries.ts";
 import Migration0089 from "./Migrations/089_AgentPool.ts";
+import Migration0090 from "./Migrations/090_AgentPoolAddressedTo.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -189,6 +190,7 @@ const migrationEntries = [
   [87, "ProjectionProjectsCustomTitle", Migration0087],
   [88, "MemoryEntries", Migration0088],
   [89, "AgentPool", Migration0089],
+  [90, "AgentPoolAddressedTo", Migration0090],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

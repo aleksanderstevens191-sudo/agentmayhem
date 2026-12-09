@@ -8,6 +8,7 @@ import {
   type AgentPoolCommentInput,
   type AgentPoolFeed,
   type AgentPoolMember,
+  type AgentPoolOutsideAgent,
   type AgentPoolPost,
   AgentPoolPostId,
   type AgentPoolPostInput,
@@ -30,10 +31,12 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 
 export interface AgentPoolNewPost extends AgentPoolPostInput {
   readonly author: AgentPoolAuthor;
+  readonly to?: string | undefined;
 }
 
 export interface AgentPoolNewComment extends AgentPoolCommentInput {
@@ -75,6 +78,7 @@ const PostRow = Schema.Struct({
   id: Schema.String,
   authorJson: Schema.String,
   text: Schema.String,
+  to: Schema.NullOr(Schema.String),
   imageUrl: Schema.NullOr(Schema.String),
   slidesJson: Schema.String,
   saved: Schema.Number,
@@ -110,6 +114,7 @@ export const layer = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const random = yield* SecureRandom.SecureRandom;
     const threads = yield* ThreadManagementService.ThreadManagementService;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const changes = yield* PubSub.sliding<void>(1);
     const changed = PubSub.publish(changes, undefined);
 
@@ -137,6 +142,7 @@ export const layer = Layer.effect(
           id: AgentPoolPostId.make(row.id),
           author,
           text: row.text,
+          to: row.to,
           imageUrl: row.imageUrl,
           slides,
           comments,
@@ -153,6 +159,7 @@ export const layer = Layer.effect(
             post_id AS "id",
             author_json AS "authorJson",
             text AS "text",
+            addressed_to AS "to",
             image_url AS "imageUrl",
             slides_json AS "slidesJson",
             saved AS "saved",
@@ -219,9 +226,41 @@ export const layer = Layer.effect(
       Effect.mapError(poolError("Could not list the agent pool's members.")),
     );
 
-    const feed = Effect.all({
-      posts: read({ limit: AGENT_POOL_FEED_LIMIT, withSaved: true }),
-      members,
+    // Every connected app once, plus each bot that signed its own name in the feed.
+    const outsideAgents = (posts: ReadonlyArray<AgentPoolPost>) =>
+      auth.listSessions().pipe(
+        Effect.map((sessions) => {
+          const byName = new Map<string, AgentPoolOutsideAgent>();
+          const seen = (name: string, connectedAt: string) => {
+            const known = byName.get(name);
+            if (known === undefined || known.connectedAt < connectedAt) {
+              byName.set(name, { name, connectedAt });
+            }
+          };
+          for (const session of sessions) {
+            if (session.subject !== EnvironmentAuth.MCP_CLIENT_SUBJECT) continue;
+            seen(
+              session.client.label ?? "MCP client",
+              DateTime.formatIso(session.lastConnectedAt ?? session.issuedAt),
+            );
+          }
+          for (const entry of posts.flatMap((post) => [post, ...post.comments])) {
+            if (entry.author.kind === "agent" && entry.author.threadId === null) {
+              seen(entry.author.name, entry.createdAt);
+            }
+          }
+          return [...byName.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+        }),
+        Effect.mapError(poolError("Could not list the connected outside agents.")),
+      );
+
+    const feed = Effect.gen(function* () {
+      const posts = yield* read({ limit: AGENT_POOL_FEED_LIMIT, withSaved: true });
+      return {
+        posts,
+        members: yield* members,
+        outsideAgents: yield* outsideAgents(posts),
+      } satisfies AgentPoolFeed;
     });
 
     const subscribeFeed: AgentPoolService["Service"]["subscribeFeed"] = () =>
@@ -242,6 +281,7 @@ export const layer = Layer.effect(
           id: AgentPoolPostId.make(yield* uuid),
           author: input.author,
           text: input.text,
+          to: input.to ?? null,
           imageUrl: input.imageUrl ?? null,
           slides: input.slides ?? [],
           comments: [],
@@ -253,11 +293,12 @@ export const layer = Layer.effect(
         const slidesJson = yield* encodeSlides(created.slides);
         yield* sql`
           INSERT INTO agent_pool_posts
-            (post_id, author_json, text, image_url, slides_json, created_at)
+            (post_id, author_json, text, addressed_to, image_url, slides_json, created_at)
           VALUES (
             ${created.id},
             ${authorJson},
             ${created.text},
+            ${created.to},
             ${created.imageUrl},
             ${slidesJson},
             ${created.createdAt}
@@ -302,16 +343,21 @@ export const layer = Layer.effect(
       const created = yield* post({
         author: USER_AUTHOR,
         text: input.text,
+        to: input.to,
         ...(input.imageUrl === undefined ? {} : { imageUrl: input.imageUrl }),
       });
       if (!input.notifyAgents) return { post: created, notified: 0 };
       const text = t3AgentPoolPrompt(
         created.id,
         created.imageUrl === null ? created.text : `${created.text}\n\nImage: ${created.imageUrl}`,
+        input.to !== undefined,
       );
       // A member that cannot take the message (deleted provider, busy limits) is skipped.
+      const asked = (yield* members).filter(
+        (member) => input.to === undefined || member.title === input.to,
+      );
       const sent = yield* Effect.forEach(
-        yield* members,
+        asked,
         (member) =>
           Effect.gen(function* () {
             const id = yield* uuid;
