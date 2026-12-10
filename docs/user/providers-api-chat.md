@@ -17,6 +17,19 @@ Claude or Codex.
 The provider's status shows **Authenticated** once the service accepts the key. Add one API chat
 provider per service or account, and name each one so the model picker tells them apart.
 
+### Amazon Bedrock
+
+The **Amazon Bedrock (Ergo)** service runs Amazon's Ergo models on your AWS account, billed to it
+and to any AWS credits it has. Create a long-term Bedrock API key in the Bedrock console under
+**API keys** and paste it under **API key**. Requests go to `us-east-1`; to use another Region,
+set **Base URL** to `https://bedrock-runtime.<region>.amazonaws.com/openai/v1`.
+
+Bedrock can't list models, so the picker offers Ergo 1.0 (global routing) and Ergo 1.0 (US only),
+and the key is first checked when you send a message. Other Bedrock models that support Chat
+Completions can be added under **Custom models** by their inference profile id. Ergo runs only
+through cross-Region inference, which some new AWS accounts on the Free plan can't use. If
+Bedrock refuses the request, check that Ergo answers in the Bedrock console's Workbench first.
+
 ## Models
 
 The model picker lists the models the service offers, newest first, and new threads start on the

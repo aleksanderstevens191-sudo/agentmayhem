@@ -7,6 +7,7 @@ export const ApiChatService = Schema.Literals([
   "gemini",
   "openai",
   "openrouter",
+  "bedrock",
   "custom",
 ]);
 export type ApiChatService = typeof ApiChatService.Type;
@@ -29,6 +30,7 @@ export const ApiChatSettings = makeProviderSettingsSchema(
             { value: "gemini", label: "Google (Gemini)" },
             { value: "openai", label: "OpenAI" },
             { value: "openrouter", label: "OpenRouter" },
+            { value: "bedrock", label: "Amazon Bedrock (Ergo)" },
             { value: "custom", label: "Custom (OpenAI-compatible)" },
           ],
         },
@@ -39,7 +41,7 @@ export const ApiChatSettings = makeProviderSettingsSchema(
       Schema.annotateKey({
         title: "Base URL",
         description:
-          "Only for Custom, such as http://localhost:11434/v1 for Ollama. The server makes the requests.",
+          "For Custom, such as http://localhost:11434/v1 for Ollama. For Amazon Bedrock, only to use a Region other than us-east-1. The server makes the requests.",
         providerSettingsForm: { placeholder: "https://…/v1", clearWhenEmpty: "omit" },
       }),
     ),

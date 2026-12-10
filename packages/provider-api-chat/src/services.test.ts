@@ -7,6 +7,7 @@ import {
   listApiChatModels,
   makeReplyReader,
   replyRequestBody,
+  resolveApiChatConnection,
   serverSentData,
 } from "./services.ts";
 
@@ -309,6 +310,26 @@ describe("listApiChatModels", () => {
     assert.deepEqual(
       openai.map((model) => model.id),
       ["gpt-new", "gpt-old"],
+    );
+  });
+
+  it("offers Bedrock's built-in models without asking the endpoint, with Ergo's output cap", async () => {
+    const connection = resolveApiChatConnection({ service: "bedrock", baseUrl: "", apiKey: "k" });
+    assert.ok(!("missing" in connection));
+    const body = replyRequestBody({
+      format: connection.format,
+      model: "global.amazon.ergo-1.0",
+      turns: [],
+      tools: [],
+      maxOutputTokens: connection.maxOutputTokens,
+    });
+    assert.strictEqual(body.max_completion_tokens, 16_384);
+    const models = await listApiChatModels(connection, async () => {
+      throw new Error("bedrock-runtime has no GET /models");
+    });
+    assert.deepEqual(
+      models.map((model) => model.id),
+      ["global.amazon.ergo-1.0", "us.amazon.ergo-1.0"],
     );
   });
 });
