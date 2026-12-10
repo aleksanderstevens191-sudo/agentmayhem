@@ -150,6 +150,19 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
           entries: [],
           truncated: false,
         });
+        const detailed = yield* workspaceEntries.list({ cwd, directoryPath: "", details: true });
+        expect(detailed.entries).toEqual(
+          expect.arrayContaining([
+            {
+              path: ".env",
+              kind: "file",
+              ignored: true,
+              sizeBytes: 12,
+              modifiedAt: expect.any(String),
+            },
+            { path: "src", kind: "directory", modifiedAt: expect.any(String) },
+          ]),
+        );
       }),
     );
 

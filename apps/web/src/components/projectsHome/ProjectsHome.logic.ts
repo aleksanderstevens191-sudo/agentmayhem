@@ -76,3 +76,73 @@ export function splitProjectChat<
     others: threads.filter((thread) => thread !== chat && !isWorker(thread)),
   };
 }
+
+export type ProjectThreadGroup = "needs-you" | "working" | "idle" | "resolved";
+
+const NEEDS_YOU_LABELS = new Set(["Pending Approval", "Awaiting Input", "Guest Request"]);
+const WORKING_LABELS = new Set(["Working", "Connecting", "Waiting"]);
+
+/** Where a thread sits on the project page: resolved threads stay put until reopened. */
+export function resolveProjectThreadGroup(input: {
+  readonly statusLabel: string | null;
+  readonly settledOverride: "settled" | "active" | null;
+}): ProjectThreadGroup {
+  if (input.statusLabel !== null && NEEDS_YOU_LABELS.has(input.statusLabel)) return "needs-you";
+  if (input.statusLabel !== null && WORKING_LABELS.has(input.statusLabel)) return "working";
+  return input.settledOverride === "settled" ? "resolved" : "idle";
+}
+
+/** One line under a thread's title saying where it stands, from what the shell already carries. */
+export function describeProjectThread(input: {
+  readonly statusLabel: string | null;
+  readonly latestRunStatus: string | null;
+  readonly lastError: string | null;
+  readonly goalObjective: string | null;
+  readonly model: string;
+}): string {
+  switch (input.statusLabel) {
+    case "Pending Approval":
+      return "Waiting for you to approve a step";
+    case "Awaiting Input":
+      return "Has a question for you";
+    case "Guest Request":
+      return "A guest sent a message for you to review";
+    case "Connecting":
+      return `Starting ${input.model}`;
+    case "Waiting":
+      return "Waiting on background work or another thread";
+    case "Working":
+      return input.goalObjective ?? `${input.model} is working`;
+    case "Plan Ready":
+      return "Has a plan ready for you to review";
+  }
+  if (input.latestRunStatus === "failed") {
+    return input.lastError === null ? "Stopped with an error" : `Failed: ${input.lastError}`;
+  }
+  if (input.latestRunStatus === "interrupted" || input.latestRunStatus === "cancelled") {
+    return "Stopped before it finished";
+  }
+  if (input.latestRunStatus === null) return "Not started yet";
+  return input.goalObjective ?? `Finished its last turn on ${input.model}`;
+}
+
+export type ProjectFileSort = "name" | "edited";
+
+/** Top-level entries for the Context list: folders first by name, or everything newest first. */
+export function sortProjectFiles<
+  T extends {
+    readonly path: string;
+    readonly kind: "file" | "directory";
+    readonly modifiedAt?: string | undefined;
+  },
+>(entries: ReadonlyArray<T>, sort: ProjectFileSort): T[] {
+  if (sort === "edited") {
+    return entries.toSorted(
+      (a, b) =>
+        (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "") || a.path.localeCompare(b.path),
+    );
+  }
+  return entries.toSorted((a, b) =>
+    a.kind === b.kind ? a.path.localeCompare(b.path) : a.kind === "directory" ? -1 : 1,
+  );
+}

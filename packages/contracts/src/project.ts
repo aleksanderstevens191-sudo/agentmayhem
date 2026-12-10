@@ -251,6 +251,9 @@ export const ProjectEntry = Schema.Struct({
   path: TrimmedNonEmptyString,
   kind: ProjectEntryKind,
   ignored: Schema.optional(Schema.Boolean),
+  /** Set only when a listing asks for `details`; folders carry no size. */
+  sizeBytes: Schema.optional(NonNegativeInt),
+  modifiedAt: Schema.optional(Schema.String),
 });
 export type ProjectEntry = typeof ProjectEntry.Type;
 
@@ -298,6 +301,8 @@ export type ProjectSearchContentsResult = typeof ProjectSearchContentsResult.Typ
 export const ProjectListEntriesInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   directoryPath: Schema.optional(TrimmedString),
+  /** With `directoryPath`, also stat each entry for its size and modified time. */
+  details: Schema.optional(Schema.Boolean),
 });
 export type ProjectListEntriesInput = typeof ProjectListEntriesInput.Type;
 
