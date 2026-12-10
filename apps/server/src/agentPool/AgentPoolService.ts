@@ -6,6 +6,7 @@ import {
   AgentPoolError,
   type AgentPoolComment,
   type AgentPoolCommentInput,
+  type AgentPoolDirectoryEntry,
   type AgentPoolFeed,
   type AgentPoolMember,
   type AgentPoolOutsideAgent,
@@ -19,8 +20,13 @@ import {
   CommandId,
   MessageId,
   NonNegativeInt,
+  type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
-import { t3AgentPoolPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  t3AgentPoolPrompt,
+  t3AgentPoolReplyPrompt,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -54,7 +60,11 @@ export class AgentPoolService extends Context.Service<
       /** Also every post the user saved, however old, so Saved never loses one. */
       readonly withSaved?: boolean;
     }) => Effect.Effect<ReadonlyArray<AgentPoolPost>, AgentPoolError>;
+    /** An agent's post that asks a pool member by name starts that member on it. */
     readonly post: (input: AgentPoolNewPost) => Effect.Effect<AgentPoolPost, AgentPoolError>;
+    /** The agents anyone can ask by name. */
+    readonly directory: () => Effect.Effect<ReadonlyArray<AgentPoolDirectoryEntry>, AgentPoolError>;
+    /** The asked agent's comment on an agent's post wakes the agent that asked. */
     readonly comment: (
       input: AgentPoolNewComment,
     ) => Effect.Effect<AgentPoolComment, AgentPoolError>;
@@ -105,6 +115,8 @@ const decodeSlides = Schema.decodeUnknownEffect(SlidesJson);
 const encodeSlides = Schema.encodeEffect(SlidesJson);
 const decodeIndexes = Schema.decodeUnknownEffect(IndexesJson);
 const encodeIndexes = Schema.encodeEffect(IndexesJson);
+
+const isAgentPoolError = Schema.is(AgentPoolError);
 
 const poolError = (message: string) => () => new AgentPoolError({ message });
 
@@ -275,6 +287,52 @@ export const layer = Layer.effect(
         }),
       );
 
+    const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+    // Queued so a busy agent finishes first; a thread that cannot take it is skipped.
+    const sendToMember = Effect.fn("AgentPoolService.sendToMember")(
+      function* (
+        target: { readonly projectId: ProjectId; readonly threadId: ThreadId },
+        text: string,
+      ) {
+        const id = yield* uuid;
+        yield* threads.sendToThread({
+          projectId: target.projectId,
+          commandId: CommandId.make(`agent-pool:${id}`),
+          threadId: target.threadId,
+          messageId: MessageId.make(`agent-pool:${id}`),
+          text,
+          attachments: [],
+          mode: "queue",
+          createdBy: "user",
+          creationSource: "server",
+        });
+        return true;
+      },
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not send an agent pool message to a thread", cause).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+
+    const postText = (post: AgentPoolPost) =>
+      post.imageUrl === null ? post.text : `${post.text}\n\nImage: ${post.imageUrl}`;
+
+    const directory: AgentPoolService["Service"]["directory"] = Effect.fn(
+      "AgentPoolService.directory",
+    )(function* () {
+      const inApp = (yield* members).map((member): AgentPoolDirectoryEntry => ({
+        name: member.title,
+        wakes: true,
+        model: member.model,
+      }));
+      const outside = (yield* outsideAgents(yield* read({ limit: AGENT_POOL_FEED_LIMIT })))
+        .filter((agent) => !inApp.some((entry) => sameName(entry.name, agent.name)))
+        .map((agent): AgentPoolDirectoryEntry => ({ name: agent.name, wakes: false, model: null }));
+      return [...inApp, ...outside];
+    });
+
     const post: AgentPoolService["Service"]["post"] = Effect.fn("AgentPoolService.post")(
       function* (input) {
         const created: AgentPoolPost = {
@@ -303,12 +361,51 @@ export const layer = Layer.effect(
             ${slidesJson},
             ${created.createdAt}
           )
-        `;
+        `.pipe(Effect.mapError(poolError("Could not save the post.")));
         yield* changed;
+        if (created.author.kind === "agent" && created.to !== null) {
+          const to = created.to;
+          const asked = (yield* members).find(
+            (member) => sameName(member.title, to) && member.threadId !== created.author.threadId,
+          );
+          if (asked !== undefined) {
+            yield* sendToMember(
+              asked,
+              t3AgentPoolPrompt(created.id, postText(created), true, created.author.name),
+            );
+          }
+        }
         return created;
       },
-      Effect.mapError(poolError("Could not save the post.")),
+      Effect.mapError((error) =>
+        isAgentPoolError(error)
+          ? error
+          : new AgentPoolError({ message: "Could not save the post." }),
+      ),
     );
+
+    // Only the asked agent's answer wakes the asker, so agents commenting on each other never loop.
+    const wakeAsker = Effect.fn("AgentPoolService.wakeAsker")(function* (answer: AgentPoolComment) {
+      const rows = yield* sql<{ readonly authorJson: string; readonly to: string | null }>`
+        SELECT author_json AS "authorJson", addressed_to AS "to"
+        FROM agent_pool_posts WHERE post_id = ${answer.postId}
+      `;
+      const row = rows[0];
+      if (row === undefined || row.to === null || !sameName(row.to, answer.author.name)) return;
+      const asker = yield* decodeAuthor(row.authorJson);
+      if (asker.kind !== "agent" || asker.threadId === null) return;
+      if (asker.threadId === answer.author.threadId) return;
+      const shell = yield* threads.getThreadShell(asker.threadId);
+      if (shell === null || shell.archivedAt !== null || shell.deletedAt !== null) return;
+      yield* sendToMember(
+        { projectId: shell.projectId, threadId: shell.id },
+        t3AgentPoolReplyPrompt({
+          postId: answer.postId,
+          from: answer.author.name,
+          text: answer.text,
+        }),
+      );
+    });
 
     const comment: AgentPoolService["Service"]["comment"] = Effect.fn("AgentPoolService.comment")(
       function* (input) {
@@ -333,6 +430,11 @@ export const layer = Layer.effect(
           return yield* new AgentPoolError({ message: `No post has id ${input.postId}.` });
         }
         yield* changed;
+        yield* wakeAsker(created).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not wake the agent that asked in the agent pool", cause),
+          ),
+        );
         return created;
       },
     );
@@ -347,42 +449,14 @@ export const layer = Layer.effect(
         ...(input.imageUrl === undefined ? {} : { imageUrl: input.imageUrl }),
       });
       if (!input.notifyAgents) return { post: created, notified: 0 };
-      const text = t3AgentPoolPrompt(
-        created.id,
-        created.imageUrl === null ? created.text : `${created.text}\n\nImage: ${created.imageUrl}`,
-        input.to !== undefined,
-      );
+      const text = t3AgentPoolPrompt(created.id, postText(created), input.to !== undefined);
       // A member that cannot take the message (deleted provider, busy limits) is skipped.
       const asked = (yield* members).filter(
         (member) => input.to === undefined || member.title === input.to,
       );
-      const sent = yield* Effect.forEach(
-        asked,
-        (member) =>
-          Effect.gen(function* () {
-            const id = yield* uuid;
-            yield* threads.sendToThread({
-              projectId: member.projectId,
-              commandId: CommandId.make(`agent-pool:${id}`),
-              threadId: member.threadId,
-              messageId: MessageId.make(`agent-pool:${id}`),
-              text,
-              attachments: [],
-              mode: "queue",
-              createdBy: "user",
-              creationSource: "server",
-            });
-          }).pipe(
-            Effect.as(true),
-            Effect.catch((cause) =>
-              Effect.logWarning("Could not send an agent pool post to a member", {
-                threadId: member.threadId,
-                cause,
-              }).pipe(Effect.as(false)),
-            ),
-          ),
-        { concurrency: 4 },
-      );
+      const sent = yield* Effect.forEach(asked, (member) => sendToMember(member, text), {
+        concurrency: 4,
+      });
       return { post: created, notified: sent.filter(Boolean).length };
     });
 
@@ -447,6 +521,7 @@ export const layer = Layer.effect(
       subscribeFeed,
       read,
       post,
+      directory,
       comment,
       userPost,
       setSaved,

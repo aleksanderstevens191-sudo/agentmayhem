@@ -7,7 +7,14 @@ import {
 import type { ProviderOptionDescriptor, RuntimeMode } from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
-import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WandIcon, WorkflowIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  NetworkIcon,
+  WandIcon,
+  WorkflowIcon,
+} from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -656,8 +663,15 @@ function PermissionsMenu(props: {
   );
 }
 
-/** Lets the server pick the model and effort from each message. */
-function AutoModelControl(props: { on: boolean; onChange: (on: boolean) => void }) {
+type FooterToggleState = { readonly on: boolean; readonly onChange: (on: boolean) => void };
+
+function FooterToggle(props: {
+  state: FooterToggleState;
+  icon: typeof WandIcon;
+  label: string;
+  description: string;
+}) {
+  const Icon = props.icon;
   return (
     <div className="flex rounded-lg bg-input/40 p-0.5">
       <Tooltip>
@@ -665,17 +679,17 @@ function AutoModelControl(props: { on: boolean; onChange: (on: boolean) => void 
           render={
             <button
               type="button"
-              aria-pressed={props.on}
-              data-checked={props.on || undefined}
+              aria-pressed={props.state.on}
+              data-checked={props.state.on || undefined}
               className={FOOTER_SEGMENT}
-              onClick={() => props.onChange(!props.on)}
+              onClick={() => props.state.onChange(!props.state.on)}
             />
           }
         >
-          <WandIcon aria-hidden="true" className="size-3" />
-          Auto
+          <Icon aria-hidden="true" className="size-3" />
+          {props.label}
         </TooltipTrigger>
-        <TooltipPopup side="top">Pick the model and effort from each message you send</TooltipPopup>
+        <TooltipPopup side="top">{props.description}</TooltipPopup>
       </Tooltip>
     </div>
   );
@@ -687,13 +701,27 @@ export function ComposerPickerFooter(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
-  /** Present only where Auto applies: one model, not several. */
-  autoModel?: { readonly on: boolean; readonly onChange: (on: boolean) => void } | undefined;
+  /** Present only where Auto and Orchestrate apply: one model, not several. */
+  autoModel?: FooterToggleState | undefined;
+  orchestrate?: FooterToggleState | undefined;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
       {props.autoModel ? (
-        <AutoModelControl on={props.autoModel.on} onChange={props.autoModel.onChange} />
+        <FooterToggle
+          state={props.autoModel}
+          icon={WandIcon}
+          label="Auto"
+          description="Pick the model and effort from each message you send"
+        />
+      ) : null}
+      {props.orchestrate ? (
+        <FooterToggle
+          state={props.orchestrate}
+          icon={NetworkIcon}
+          label="Orchestrate"
+          description="Split each message into steps and hand each to the agent best at it, passing results along"
+        />
       ) : null}
       {props.traits ? <SpeedControl traits={props.traits} /> : null}
       {props.traits ? <UltracodeControl traits={props.traits} /> : null}

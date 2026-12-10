@@ -149,6 +149,7 @@ export function ComposerControlsBar(props: {
   const autoModelSetting = useClientSettings((settings) => settings.autoModel);
   const autoModelApplies = multipleModelSelections === null;
   const autoModelOn = autoModelApplies && autoModelSetting;
+  const orchestrateOn = useClientSettings((settings) => settings.orchestrate) && autoModelApplies;
   const applyThreadModelPick = useApplyThreadModelPick();
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
   const traitsInput = resolveComposerTraitsInput({
@@ -224,9 +225,14 @@ export function ComposerControlsBar(props: {
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
-      {...(autoModelOn
-        ? { triggerLabel: "Auto", triggerDetail: "Picks the model and effort when you send" }
-        : { triggerSuffix: effort.suffix, triggerDetail: effort.detail })}
+      {...(orchestrateOn
+        ? {
+            triggerLabel: "Orchestrate",
+            triggerDetail: "Splits your message into steps for the best agents",
+          }
+        : autoModelOn
+          ? { triggerLabel: "Auto", triggerDetail: "Picks the model and effort when you send" }
+          : { triggerSuffix: effort.suffix, triggerDetail: effort.detail })}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
@@ -242,6 +248,14 @@ export function ComposerControlsBar(props: {
               ? {
                   on: autoModelOn,
                   onChange: (on) => void updateClientSettings({ autoModel: on }),
+                }
+              : undefined
+          }
+          orchestrate={
+            autoModelApplies
+              ? {
+                  on: orchestrateOn,
+                  onChange: (on) => void updateClientSettings({ orchestrate: on }),
                 }
               : undefined
           }

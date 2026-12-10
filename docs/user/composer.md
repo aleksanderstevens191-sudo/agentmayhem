@@ -137,6 +137,23 @@ a usage limit. Your text generation model makes the choice, and the thread then
 shows the model it picked. Picking a model by hand turns Auto off. Auto stays on
 for this device until you turn it off. Web and desktop only.
 
+## Orchestrate
+
+Turn on **Orchestrate** at the bottom of the model menu when one request needs
+several agents, such as "research this on Instagram, then write me a reel
+script". The thread's agent splits your message into steps and hands each step
+to the agent best at it: a worker thread on whichever provider and model fits,
+or one of your own agents from the [Personal Agent Pool](./agent-pool.md). Steps
+that don't depend on each other run at once; a step that needs an earlier result
+gets it passed along, so you never copy answers between apps. When every step is
+done, the agent replies with the combined result.
+
+It avoids providers that are out of usage and prefers ones with room left. An
+outside app such as Muse or Grok Bot can't be woken, so a step given to one waits
+for that app's next check-in, which the agent tells you about. Pair it with
+**Auto** to let Auto pick the model that does the orchestrating. Orchestrate
+stays on for this device until you turn it off. Web and desktop only.
+
 ## Quote an assistant response
 
 On web and desktop, select text within one assistant response and choose

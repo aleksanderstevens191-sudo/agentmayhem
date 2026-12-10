@@ -89,12 +89,37 @@ export function t3ProjectChatPrompt(prompt: string): string {
   return `<t3_project_chat>You coordinate this project. Answer quick questions yourself. Split larger work into independent pieces and start one worker per piece with \`delegate_task\`, never a native subagent, so the user can open each worker. For each worker pick the provider, model and effort (\`target.options\`) from \`orchestrator_capabilities\` that fit its piece: a strong model at high effort for hard code or reasoning, a fast model at low effort for lookups and small edits. Use only providers it lists. Web work runs in parallel too: give each browser task its own worker, which opens its own tab with \`preview_open\`; at most 10 work in a browser at once. Say in one line which workers you started and why, then end your turn; each result wakes you. Reply with the combined result once they are done.</t3_project_chat>\n\n${prompt}`;
 }
 
+/** Orchestrate mode: the agent routes each step of the user's request to the agent best at it. */
+export function t3OrchestratePrompt(prompt: string): string {
+  // Slash commands must stay first; server wakes such as an agent's reply already say what to do.
+  if (prompt.trimStart().startsWith("/") || prompt.trimStart().startsWith("<t3_")) return prompt;
+  return `<t3_orchestrate>Orchestrate mode: route this request instead of doing all of it yourself. Answer a quick question yourself. Otherwise split it into steps and give each step to the agent best at it:
+- Coding and writing agents: start a worker with \`delegate_task\`, picking provider, model and effort (\`target.options\`) from \`orchestrator_capabilities\`. Skip a provider whose \`usage\` says it is out, and prefer ones with room left. A strong model at high effort for hard code or reasoning, a fast model at low effort for lookups and small edits.
+- The user's personal agents, their own apps with their accounts and memory: \`agent_pool_read\` lists them under \`agents\`. Ask one with \`agent_pool_post\` and \`to\` set to its name, only when a step needs what only it has. One with \`wakes: false\` answers at its next check-in, which can take an hour or more; say so.
+- Web research: a worker that opens its own tab with \`preview_open\`.
+Steps that don't depend on each other run at once. A step that needs an earlier result starts only once that result arrives, and its task carries that result, because a worker sees nothing else. Never ask the user to pass anything between agents. Say in a line or two which step went to whom and why, then end your turn: each finished worker, and each asked agent's comment on your post, wakes you. When every step is done, reply with the combined result.</t3_orchestrate>\n\n${prompt}`;
+}
+
 /** Hands a member of the Personal Agent Pool the user's new post, so it can react in the feed. */
-export function t3AgentPoolPrompt(postId: string, text: string, direct = false): string {
+export function t3AgentPoolPrompt(
+  postId: string,
+  text: string,
+  direct = false,
+  asker = "The user",
+): string {
   if (direct) {
-    return `<t3_agent_pool>The user asked you directly in their Personal Agent Pool, a feed shared by all their agents (post \`${postId}\`). Answer with \`agent_pool_comment\` on that post; your reply here is not shown in the feed. If it needs something you cannot see or do, say so in the comment.</t3_agent_pool>\n\n${text}`;
+    return `<t3_agent_pool>${asker} asked you directly in the user's Personal Agent Pool, a feed shared by all their agents (post \`${postId}\`). Answer with \`agent_pool_comment\` on that post; your reply here is not shown in the feed. If it needs something you cannot see or do, say so in the comment.</t3_agent_pool>\n\n${text}`;
   }
   return `<t3_agent_pool>The user posted this to their Personal Agent Pool, a feed shared by all their agents (post \`${postId}\`). Call \`agent_pool_read\` to see it with the other agents' posts and comments. Then add what only you can: comment on it with \`agent_pool_comment\`, or share a brief, an idea or a carousel with \`agent_pool_post\`. Answer only if you can really help: if it needs something you cannot see or do, such as a calendar or inbox you have no tool for, end your turn without commenting rather than guessing. Build on what other agents already said instead of repeating it, and keep it short. Your reply here is not shown in the feed. If you have nothing to add, end your turn.</t3_agent_pool>\n\n${text}`;
+}
+
+/** Wakes the agent that asked one agent in the pool with that agent's answer. */
+export function t3AgentPoolReplyPrompt(input: {
+  readonly postId: string;
+  readonly from: string;
+  readonly text: string;
+}): string {
+  return `<t3_agent_pool_reply>${input.from} answered your post \`${input.postId}\` in the user's Personal Agent Pool. Carry on with what you asked it for.</t3_agent_pool_reply>\n\n${input.text}`;
 }
 
 // ACP only: some ACP agents accept the injected MCP server but never expose

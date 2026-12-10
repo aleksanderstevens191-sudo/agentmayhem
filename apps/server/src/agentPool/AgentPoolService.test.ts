@@ -55,6 +55,12 @@ const layer = it.layer(
             shell("thread:archived-member", [AGENT_POOL_TAG], true),
             shell("thread:other", []),
           ]),
+        getThreadShell: (threadId) =>
+          Effect.succeed(
+            threadId === ThreadId.make("thread:orchestrator")
+              ? shell("thread:orchestrator", [])
+              : null,
+          ),
         sendToThread: (input) => {
           sent.push({ threadId: input.threadId, text: input.text });
           return Effect.succeed({} as ThreadManagementService.ThreadManagementSendResult);
@@ -170,6 +176,49 @@ layer("AgentPoolService", (it) => {
           : null,
         "2026-12-05T00:00:00.000Z",
       );
+    }),
+  );
+
+  it.effect("hands an agent's addressed post to the member and wakes the asker on its answer", () =>
+    Effect.gen(function* () {
+      const pool = yield* AgentPool.AgentPoolService;
+      sent.length = 0;
+      const orchestrator = {
+        kind: "agent",
+        name: "Orchestrator",
+        threadId: ThreadId.make("thread:orchestrator"),
+        model: "stand-in-chat",
+      } as const;
+      const toMember = yield* pool.post({
+        author: orchestrator,
+        text: "Draft the reel script",
+        to: "Thread:Member",
+      });
+      assert.deepStrictEqual(
+        sent.map((message) => message.threadId),
+        ["thread:member"],
+      );
+      assert.include(sent[0]!.text, "Orchestrator asked you directly");
+
+      sent.length = 0;
+      yield* pool.comment({ author: agent("Claude"), postId: toMember.id, text: "Not me" });
+      assert.lengthOf(sent, 0);
+      const toMuse = yield* pool.post({ author: orchestrator, text: "Browse reels", to: "Muse" });
+      assert.lengthOf(sent, 0);
+      yield* pool.comment({ author: agent("muse"), postId: toMuse.id, text: "Top 3 hooks" });
+      assert.deepStrictEqual(
+        sent.map((message) => message.threadId),
+        ["thread:orchestrator"],
+      );
+      assert.isTrue(sent[0]!.text.startsWith("<t3_agent_pool_reply>muse answered"));
+      assert.isTrue(sent[0]!.text.endsWith("\n\nTop 3 hooks"));
+
+      const agents = yield* pool.directory();
+      assert.deepStrictEqual(
+        agents.find((entry) => entry.name === "thread:member"),
+        { name: "thread:member", wakes: true, model: "stand-in-chat" },
+      );
+      assert.isFalse(agents.find((entry) => entry.name === "Muse")?.wakes);
     }),
   );
 });

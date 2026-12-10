@@ -3300,6 +3300,8 @@ export const OrchestrationV2Command = Schema.Union([
     modelSelection: Schema.optional(ModelSelection),
     /** Let the server pick the model and effort from this message when the thread is idle. */
     autoModel: Schema.optional(Schema.Boolean),
+    /** Turn Orchestrate on or off for the thread from this message on. Absent leaves it as is. */
+    orchestrate: Schema.optional(Schema.Boolean),
     sourcePlanRef: Schema.optional(Schema.Struct({ threadId: ThreadId, planId: PlanId })),
     restartContinuationOfRunId: Schema.optional(RunId),
     usageLimitContinuationOfRunId: Schema.optional(RunId),

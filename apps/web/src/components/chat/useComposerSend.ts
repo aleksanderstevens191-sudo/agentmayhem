@@ -1307,6 +1307,7 @@ export function useComposerSend(input: ComposerSendInput) {
           },
           modelSelection: ctxSelectedModelSelection,
           ...(!isLocalDraftThread && getClientSettings().autoModel ? { autoModel: true } : {}),
+          orchestrate: getClientSettings().orchestrate,
           titleSeed: title,
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
