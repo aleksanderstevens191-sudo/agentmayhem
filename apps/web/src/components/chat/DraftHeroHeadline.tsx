@@ -1,4 +1,5 @@
 import type { DraftId } from "~/composerDraftStore";
+import { StartOptions } from "../StartOptions";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
 import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -433,6 +434,9 @@ export function DraftHeroHeadline({
           {isScratchDraft ? projectSelector : orStartWithoutProject}
         </p>
       )}
+      <div className="mt-3">
+        <StartOptions />
+      </div>
     </div>
   );
 }

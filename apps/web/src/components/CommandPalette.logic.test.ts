@@ -106,6 +106,11 @@ describe("reduceCommandPaletteUiState", () => {
       openIntent: { kind: "add-project" },
       session: 2,
     });
+    state = reduceCommandPaletteUiState(state, { _tag: "OpenAddProject", start: "repository" });
+    expect(state).toMatchObject({
+      openIntent: { kind: "add-project", start: "repository" },
+      session: 3,
+    });
   });
 });
 
