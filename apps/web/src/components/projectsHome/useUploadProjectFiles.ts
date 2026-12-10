@@ -9,6 +9,14 @@ import { bytesToBase64, MAX_PROJECT_UPLOAD_BYTES, projectUploadName } from "./pr
 const INSTRUCTIONS_FILE = "AGENTS.md";
 const CLAUDE_FILE = "CLAUDE.md";
 
+/** The project folder's top level with sizes and edit times, for the Context tab. */
+export function projectFolderDetailsAtom(environmentId: EnvironmentId, cwd: string) {
+  return projectEnvironment.listEntries({
+    environmentId,
+    input: { cwd, directoryPath: "", details: true },
+  });
+}
+
 /** Writes uploaded files to the top of a project folder on its environment. */
 export function useUploadProjectFiles() {
   const writeFile = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
@@ -45,6 +53,7 @@ export function useUploadProjectFiles() {
           input: { cwd: input.cwd },
         }),
       );
+      appAtomRegistry.refresh(projectFolderDetailsAtom(input.environmentId, input.cwd));
     }
     if (failed.length > 0) {
       toastManager.add({

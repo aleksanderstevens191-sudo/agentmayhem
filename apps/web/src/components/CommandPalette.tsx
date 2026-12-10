@@ -1149,7 +1149,14 @@ function OpenCommandPaletteDialog(props: {
       });
     }
 
-    return [{ value: `sources:${environmentId}`, label: "Sources", items: sourceItems }];
+    const start = props.openIntent?.kind === "add-project" ? props.openIntent.start : undefined;
+    const startItems =
+      start === undefined
+        ? sourceItems
+        : sourceItems.filter((item) =>
+            start === "folder" ? item.value.endsWith(":local") : !/:(local|new)$/.test(item.value),
+          );
+    return [{ value: `sources:${environmentId}`, label: "Sources", items: startItems }];
   };
 
   const startAddProjectSourceSelection = (environmentId: EnvironmentId): void => {
@@ -1162,6 +1169,11 @@ function OpenCommandPaletteDialog(props: {
           description: `${environment?.label ?? "The selected environment"} is not connected.`,
         }),
       );
+      return;
+    }
+    const start = props.openIntent?.kind === "add-project" ? props.openIntent.start : undefined;
+    if (start === "folder") {
+      void startAddProjectBrowse(environmentId);
       return;
     }
     setAddProjectEnvironmentId(environmentId);

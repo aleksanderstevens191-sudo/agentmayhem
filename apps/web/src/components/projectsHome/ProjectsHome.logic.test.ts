@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   resolveAgentReadiness,
+  resolveProjectThreadGroup,
   selectProjectThreads,
   sortProjectAgents,
   splitProjectChat,
@@ -100,5 +101,20 @@ describe("splitProjectChat", () => {
     ]);
     expect(split).toMatchObject({ chat: null, workers: [] });
     expect(split.others).toHaveLength(1);
+  });
+});
+
+describe("resolveProjectThreadGroup", () => {
+  it.each([
+    ["asks for approval", "Pending Approval", null, "needs-you"],
+    ["asks even when resolved", "Awaiting Input", "settled", "needs-you"],
+    ["works", "Working", null, "working"],
+    ["waits on other work", "Waiting", "active", "working"],
+    ["finished", "Completed", null, "idle"],
+    ["has no status", null, "active", "idle"],
+    ["was resolved", null, "settled", "resolved"],
+    ["failed after being resolved", "Failed", "settled", "resolved"],
+  ] as const)("puts a thread that %s in its group", (_, statusLabel, settledOverride, group) => {
+    expect(resolveProjectThreadGroup({ statusLabel, settledOverride })).toBe(group);
   });
 });

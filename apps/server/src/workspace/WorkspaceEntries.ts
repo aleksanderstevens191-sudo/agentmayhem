@@ -465,15 +465,38 @@ export const make = Effect.gen(function* () {
               );
               if (dotGit) nestedGitRoots.push(candidate);
             }
+            const stats: Array<{ size: number; mtime: Date } | undefined> = [];
+            if (input.details === true) {
+              for (let offset = 0; offset < children.length; offset += SYMLINK_RESOLVE_BATCH_SIZE) {
+                stats.push(
+                  ...(await Promise.all(
+                    children
+                      .slice(offset, offset + SYMLINK_RESOLVE_BATCH_SIZE)
+                      .map((child, batchIndex) =>
+                        kinds[offset + batchIndex] === undefined
+                          ? undefined
+                          : NodeFSP.stat(path.join(directory, child.name)).catch(() => undefined),
+                      ),
+                  )),
+                );
+              }
+            }
             return {
               nestedGitRoots,
               entries: children.flatMap((child, index): ProjectEntry[] => {
                 const kind = kinds[index];
                 if (kind === undefined) return [];
+                const stat = stats[index];
                 return [
                   {
                     path: target.relativePath ? `${target.relativePath}/${child.name}` : child.name,
                     kind,
+                    ...(stat === undefined
+                      ? {}
+                      : {
+                          modifiedAt: stat.mtime.toISOString(),
+                          ...(kind === "file" ? { sizeBytes: stat.size } : {}),
+                        }),
                   },
                 ];
               }),

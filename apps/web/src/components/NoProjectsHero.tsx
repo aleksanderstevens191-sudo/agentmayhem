@@ -1,10 +1,10 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
+import { MessageSquareDashedIcon } from "lucide-react";
 
-import { openNewProjectDialog } from "./projectsHome/NewProjectDialog";
 import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "../state/environments";
+import { StartOptions } from "./StartOptions";
 import { Button } from "./ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
@@ -31,18 +31,15 @@ export function NoProjectsHero() {
               <EmptyTitle>What should we work on?</EmptyTitle>
               <EmptyDescription>
                 {scratchTargetEnvironmentId === null
-                  ? "Add a project to start your first thread."
-                  : "Add a project, or start without one."}
+                  ? "Work in a folder, clone a repository, or start a project."
+                  : "Work in a folder, clone a repository, or start a project."}
               </EmptyDescription>
-              <div className="mt-6 flex justify-center gap-2">
-                <Button size="sm" onClick={openNewProjectDialog}>
-                  <PlusIcon className="size-4" />
-                  Add project
-                </Button>
+              <div className="mt-6 flex flex-col items-center gap-3">
+                <StartOptions />
                 {scratchTargetEnvironmentId === null ? null : (
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="ghost-muted"
                     onClick={() => void startScratchThread(scratchTargetEnvironmentId)}
                   >
                     <MessageSquareDashedIcon className="size-4" />
