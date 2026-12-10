@@ -21,12 +21,15 @@ export interface ApiChatConnection {
   readonly apiKey: string;
   /** Names the service in errors. */
   readonly label: string;
+  /** Models to offer when the endpoint has no `GET /models`. */
+  readonly models?: ReadonlyArray<ApiChatModel>;
+  /** An output cap to send, for services whose default cuts reasoning models short. */
+  readonly maxOutputTokens?: number;
 }
 
-const PRESETS: Record<
-  Exclude<ApiChatService, "custom">,
-  { readonly format: ApiChatFormat; readonly baseUrl: string; readonly label: string }
-> = {
+type ApiChatPreset = Omit<ApiChatConnection, "apiKey">;
+
+const PRESETS: Record<Exclude<ApiChatService, "custom">, ApiChatPreset> = {
   anthropic: { format: "anthropic", baseUrl: "https://api.anthropic.com/v1", label: "Anthropic" },
   gemini: {
     format: "openai",
@@ -35,6 +38,18 @@ const PRESETS: Record<
   },
   openai: { format: "openai", baseUrl: "https://api.openai.com/v1", label: "OpenAI" },
   openrouter: { format: "openai", baseUrl: "https://openrouter.ai/api/v1", label: "OpenRouter" },
+  // bedrock-runtime has no `GET /models`. Ergo runs only through these cross-Region profiles.
+  bedrock: {
+    format: "openai",
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+    label: "Amazon Bedrock",
+    models: [
+      { id: "global.amazon.ergo-1.0", name: "Ergo 1.0" },
+      { id: "us.amazon.ergo-1.0", name: "Ergo 1.0 (US only)" },
+    ],
+    // Ergo always reasons and spends this cap on it too; AWS advises at least 8192.
+    maxOutputTokens: 16_384,
+  },
 };
 
 /** The connection a setting describes, or what the person still has to fill in. */
@@ -57,7 +72,10 @@ export function resolveApiChatConnection(input: {
   }
   const preset = PRESETS[input.service];
   if (!apiKey) return { missing: `Add your ${preset.label} API key in this provider's settings.` };
-  return { ...preset, apiKey };
+  const baseUrl = input.baseUrl.trim().replace(/\/+$/, "");
+  return input.service === "bedrock" && baseUrl
+    ? { ...preset, baseUrl, apiKey }
+    : { ...preset, apiKey };
 }
 
 export class ApiChatError extends Error {
@@ -230,6 +248,7 @@ export async function listApiChatModels(
   connection: ApiChatConnection,
   fetchImpl: Fetch = fetch,
 ): Promise<ReadonlyArray<ApiChatModel>> {
+  if (connection.models !== undefined) return connection.models;
   const signal = AbortSignal.timeout(LIST_MODELS_TIMEOUT_MS);
   const path = connection.format === "anthropic" ? "/models?limit=1000" : "/models";
   const response = await send(connection, path, { method: "GET", signal }, fetchImpl);
@@ -408,6 +427,7 @@ export function replyRequestBody(input: {
   readonly system?: string | undefined;
   readonly turns: ReadonlyArray<ChatTurn>;
   readonly tools: ReadonlyArray<ChatTool>;
+  readonly maxOutputTokens?: number | undefined;
 }): Record<string, unknown> {
   const turns = input.tools.length === 0 ? withToolTurnsAsText(input.turns) : input.turns;
   if (input.format === "anthropic") {
@@ -446,6 +466,9 @@ export function replyRequestBody(input: {
             },
           })),
         }),
+    ...(input.maxOutputTokens === undefined
+      ? {}
+      : { max_completion_tokens: input.maxOutputTokens }),
     stream: true,
   };
 }
@@ -602,6 +625,7 @@ export async function streamApiChatReply(input: {
         system: input.system,
         turns: input.turns,
         tools: input.tools,
+        maxOutputTokens: connection.maxOutputTokens,
       }),
     },
     input.fetch ?? fetch,
