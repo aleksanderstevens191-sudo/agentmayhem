@@ -83,11 +83,33 @@ const withGuestAttachments = Effect.fn("ThreadMessageIntake.withGuestAttachments
   return { ...command, attachments: message?.attachments ?? [] };
 });
 
+/** An Auto send to an idle thread gets the model and effort Auto picks; a busy thread keeps its own. */
+const withAutoModel = Effect.fn("ThreadMessageIntake.withAutoModel")(function* (
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+) {
+  if (command.autoModel !== true) return command;
+  const { autoModel: _autoModel, ...sent } = command;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const shell = yield* threads
+    .getThreadShell(command.threadId)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (shell === null || shell.activeRunId !== null) return sent;
+  const launches = yield* ThreadLaunch.ThreadLaunchService;
+  const chosen = yield* launches.chooseAutoModel({
+    projectId: shell.projectId,
+    message: command.text,
+    commandId: command.commandId,
+  });
+  return chosen === null ? sent : { ...sent, modelSelection: chosen };
+});
+
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
   incoming: OrchestrationV2Command,
 ) {
   const command =
-    incoming.type === "message.dispatch" ? yield* withGuestAttachments(incoming) : incoming;
+    incoming.type === "message.dispatch"
+      ? yield* withAutoModel(yield* withGuestAttachments(incoming))
+      : incoming;
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;

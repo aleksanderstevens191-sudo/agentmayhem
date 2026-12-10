@@ -10,6 +10,9 @@ import {
   EventId,
   GuestMessageId,
   MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -32,14 +35,25 @@ import {
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorDispatchError,
 } from "./Orchestrator.ts";
+import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import { dispatchCommand } from "./ThreadMessageIntake.ts";
+
+const AUTO_PICK = {
+  instanceId: ProviderInstanceId.make("claude"),
+  model: "claude-haiku-5-5",
+};
 
 const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-question-intake-",
 }).pipe(
   Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   Layer.provideMerge(ServerSettings.layerTest()),
+  Layer.provideMerge(
+    Layer.mock(ThreadLaunch.ThreadLaunchService)({
+      chooseAutoModel: () => Effect.succeed(AUTO_PICK),
+    }),
+  ),
 );
 
 const layerFailingDispatchHandler =
@@ -424,5 +438,52 @@ it.effect("sends a guest message with the guest's files, never ones the client n
     expect(command.attachments).toHaveLength(1);
     // The guest's file, which is already the thread's.
     expect(command.attachments).toEqual([guestFile]);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("Auto picks the model for a send to an idle thread and leaves a busy one alone", () =>
+  Effect.gen(function* () {
+    const sentSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-terra" };
+    const sendAuto = (activeRunId: RunId | null) => {
+      const captured: OrchestrationV2ServerCommand[] = [];
+      return dispatchCommand({
+        type: "message.dispatch",
+        commandId: CommandId.make(`send-auto-${activeRunId ?? "idle"}`),
+        threadId: ThreadId.make("thread-auto"),
+        messageId: MessageId.make("message-auto"),
+        text: "Refactor the settings page",
+        attachments: [],
+        modelSelection: sentSelection,
+        autoModel: true,
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      }).pipe(
+        Effect.provide(
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            dispatch: layerFailingDispatchHandler(captured),
+            // Only the project and the active run are read.
+            getThreadShell: () =>
+              Effect.succeed({
+                projectId: ProjectId.make("project-auto"),
+                activeRunId,
+              } as unknown as NonNullable<
+                Effect.Success<
+                  ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadShell"]>
+                >
+              >),
+          }),
+        ),
+        Effect.result,
+        Effect.map(() => {
+          const command = captured[0];
+          if (command?.type !== "message.dispatch") throw new Error("Expected a message dispatch.");
+          expect("autoModel" in command).toBe(false);
+          return command.modelSelection;
+        }),
+      );
+    };
+    expect(yield* sendAuto(null)).toEqual(AUTO_PICK);
+    expect(yield* sendAuto(RunId.make("run-active"))).toEqual(sentSelection);
   }).pipe(Effect.provide(layerIntakeTest)),
 );

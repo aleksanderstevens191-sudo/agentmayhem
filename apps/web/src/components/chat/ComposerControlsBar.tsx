@@ -147,7 +147,7 @@ export function ComposerControlsBar(props: {
   });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
   const autoModelSetting = useClientSettings((settings) => settings.autoModel);
-  const autoModelApplies = routeKind === "draft" && multipleModelSelections === null;
+  const autoModelApplies = multipleModelSelections === null;
   const autoModelOn = autoModelApplies && autoModelSetting;
   const applyThreadModelPick = useApplyThreadModelPick();
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));

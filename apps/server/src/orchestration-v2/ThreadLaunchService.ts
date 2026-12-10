@@ -235,6 +235,13 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
+    /** The model and effort Auto picks for a message, or null to keep the sent selection. Never fails. */
+    readonly chooseAutoModel: (input: {
+      readonly projectId: ProjectId;
+      readonly message: string;
+      /** Skips the choice when this command was already accepted, so its retry replays. */
+      readonly commandId?: CommandId;
+    }) => Effect.Effect<ModelSelection | null>;
   }
 >()("t3/orchestration-v2/ThreadLaunchService") {}
 
@@ -1035,7 +1042,45 @@ const make = Effect.gen(function* () {
     );
   });
 
-  // Falls back to the sent selection on any failure; Auto must never block a launch.
+  const pickAutoModel = Effect.fn("ThreadLaunchService.pickAutoModel")(function* (
+    input: Parameters<ThreadLaunchService["Service"]["chooseAutoModel"]>[0],
+  ) {
+    const message = input.message.trim();
+    if (message === "") return null;
+    if (input.commandId !== undefined) {
+      const receipt = yield* receipts.getByCommandId(input.commandId);
+      if (Option.isSome(receipt)) return null;
+    }
+    const project = yield* projects.getById(input.projectId);
+    if (Option.isNone(project)) return null;
+    const rawSettings = yield* serverSettings.getSettings;
+    const settings = resolveProjectSettings(rawSettings, input.projectId).settings;
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const candidates = autoModelCandidates(
+      yield* providerRegistry.getProviders,
+      (provider, model) =>
+        resolveProjectProviderInstanceEnabled(rawSettings, input.projectId, provider.instanceId) &&
+        !exhaustedUsageWindow(provider, now, model),
+    );
+    if (candidates.length === 0) return null;
+    const reply = yield* textGeneration.generateModelChoice({
+      cwd: project.value.workspaceRoot,
+      prompt: buildAutoModelPrompt(message, candidates),
+      modelSelection: settings.textGenerationModelSelection,
+      projectId: input.projectId,
+    });
+    return resolveAutoModelReply(reply, candidates);
+  });
+
+  // Auto must never block a send: any failure keeps the sent selection.
+  const chooseAutoModel: ThreadLaunchService["Service"]["chooseAutoModel"] = (input) =>
+    pickAutoModel(input).pipe(
+      Effect.tapCause((cause) =>
+        Effect.logWarning("Auto model choice failed; using the sent model.", cause),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+
   const withAutoModel = Effect.fn("ThreadLaunchService.withAutoModel")(function* (
     request: ThreadLaunchInput,
   ) {
@@ -1049,30 +1094,10 @@ const make = Effect.gen(function* () {
       const shell = threadId ? yield* threads.getThreadShell(threadId) : null;
       return shell === null ? request : { ...request, modelSelection: shell.modelSelection };
     }
-    const message = request.initialMessage?.text.trim() ?? "";
-    if (message === "") return request;
-    const project = yield* projects.getById(request.projectId);
-    if (Option.isNone(project)) return request;
-    const rawSettings = yield* serverSettings.getSettings;
-    const settings = resolveProjectSettings(rawSettings, request.projectId).settings;
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const candidates = autoModelCandidates(
-      yield* providerRegistry.getProviders,
-      (provider, model) =>
-        resolveProjectProviderInstanceEnabled(
-          rawSettings,
-          request.projectId,
-          provider.instanceId,
-        ) && !exhaustedUsageWindow(provider, now, model),
-    );
-    if (candidates.length === 0) return request;
-    const reply = yield* textGeneration.generateModelChoice({
-      cwd: project.value.workspaceRoot,
-      prompt: buildAutoModelPrompt(message, candidates),
-      modelSelection: settings.textGenerationModelSelection,
+    const chosen = yield* chooseAutoModel({
       projectId: request.projectId,
+      message: request.initialMessage?.text ?? "",
     });
-    const chosen = resolveAutoModelReply(reply, candidates);
     return chosen === null ? request : { ...request, modelSelection: chosen };
   });
 
@@ -1421,7 +1446,13 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return ThreadLaunchService.of({ launch, checkWorktreeBase, retryPreparation, prepareRun });
+  return ThreadLaunchService.of({
+    launch,
+    checkWorktreeBase,
+    retryPreparation,
+    prepareRun,
+    chooseAutoModel,
+  });
 });
 
 export const layer = Layer.effect(ThreadLaunchService, make);

@@ -656,7 +656,7 @@ function PermissionsMenu(props: {
   );
 }
 
-/** Lets the server pick a new thread's model and effort from its first message. */
+/** Lets the server pick the model and effort from each message. */
 function AutoModelControl(props: { on: boolean; onChange: (on: boolean) => void }) {
   return (
     <div className="flex rounded-lg bg-input/40 p-0.5">
@@ -675,7 +675,7 @@ function AutoModelControl(props: { on: boolean; onChange: (on: boolean) => void 
           <WandIcon aria-hidden="true" className="size-3" />
           Auto
         </TooltipTrigger>
-        <TooltipPopup side="top">Pick the model and effort from your first message</TooltipPopup>
+        <TooltipPopup side="top">Pick the model and effort from each message you send</TooltipPopup>
       </Tooltip>
     </div>
   );
@@ -687,7 +687,7 @@ export function ComposerPickerFooter(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
-  /** Present only where Auto applies: a new thread with one model. */
+  /** Present only where Auto applies: one model, not several. */
   autoModel?: { readonly on: boolean; readonly onChange: (on: boolean) => void } | undefined;
 }) {
   return (
