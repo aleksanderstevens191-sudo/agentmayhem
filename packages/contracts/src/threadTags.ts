@@ -19,3 +19,6 @@ export const StoredThreadTags = Schema.Array(Schema.String).pipe(
 
 /** Marks a project's chat, whose agent coordinates the project's worker threads. */
 export const PROJECT_CHAT_TAG = "project-chat";
+
+/** Marks a thread whose agent splits each of the user's messages into steps for the best agents. */
+export const ORCHESTRATE_TAG = "orchestrate";

@@ -1,6 +1,11 @@
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
-import type { ChatAttachment, OrchestrationV2Command } from "@t3tools/contracts";
+import {
+  type ChatAttachment,
+  CommandId,
+  ORCHESTRATE_TAG,
+  type OrchestrationV2Command,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -105,12 +110,41 @@ const withAutoModel = Effect.fn("ThreadMessageIntake.withAutoModel")(function* (
   return chosen === null ? sent : { ...sent, modelSelection: chosen };
 });
 
+/** A send that says whether Orchestrate is on tags or untags its thread before the message lands. */
+const withOrchestrateTag = Effect.fn("ThreadMessageIntake.withOrchestrateTag")(function* (
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+) {
+  if (command.orchestrate === undefined) return command;
+  const { orchestrate, ...sent } = command;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const shell = yield* threads
+    .getThreadShell(command.threadId)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (shell === null || (shell.tags?.includes(ORCHESTRATE_TAG) ?? false) === orchestrate) {
+    return sent;
+  }
+  yield* threads
+    .dispatch({
+      type: "thread.tag.set",
+      commandId: CommandId.make(`${command.commandId}:orchestrate`),
+      threadId: command.threadId,
+      tag: ORCHESTRATE_TAG,
+      tagged: orchestrate,
+    })
+    .pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not switch Orchestrate for a thread", cause),
+      ),
+    );
+  return sent;
+});
+
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
   incoming: OrchestrationV2Command,
 ) {
   const command =
     incoming.type === "message.dispatch"
-      ? yield* withAutoModel(yield* withGuestAttachments(incoming))
+      ? yield* withAutoModel(yield* withOrchestrateTag(yield* withGuestAttachments(incoming)))
       : incoming;
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {

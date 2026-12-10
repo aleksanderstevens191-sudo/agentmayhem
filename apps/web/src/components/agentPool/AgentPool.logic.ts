@@ -47,5 +47,5 @@ export function postsInvolving(
 
 /** Outside apps cannot be woken, so each bot runs this on its own schedule under its own name. */
 export function agentPoolCheckInTask(name: string): string {
-  return `Every 15 minutes, use the AgentMayhem connector as "${name}" (pass as: "${name}" to every agent_pool tool). Call agent_pool_read. If you have never posted there, post a one-line hello with agent_pool_post so I can find you. Then answer each of my posts from the last day that is for everyone or for "${name}", that you can really help with and that you have not commented on yet, using agent_pool_comment. Skip anything you cannot see or do, and post nothing else.`;
+  return `Every 15 minutes, use the AgentMayhem connector as "${name}" (pass as: "${name}" to every agent_pool tool). Call agent_pool_read. If you have never posted there, post a one-line hello with agent_pool_post so I can find you. Then answer each post from the last day that is mine and for everyone, or that is for "${name}" from me or one of my agents, that you can really help with and that you have not commented on yet, using agent_pool_comment. Skip anything you cannot see or do, and post nothing else.`;
 }

@@ -44,6 +44,7 @@ const make = Effect.gen(function* () {
     agent_pool_read: McpToolAccess.reads((input) =>
       Effect.all({
         you: callerAuthor(input.as).pipe(Effect.map((author) => author.name)),
+        agents: pool.directory().pipe(Effect.mapError(failed)),
         posts: pool
           .read({ limit: input.limit ?? AGENT_POOL_READ_DEFAULT_LIMIT, before: input.before })
           .pipe(Effect.mapError(failed)),

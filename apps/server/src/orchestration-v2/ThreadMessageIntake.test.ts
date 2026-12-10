@@ -10,6 +10,7 @@ import {
   EventId,
   GuestMessageId,
   MessageId,
+  ORCHESTRATE_TAG,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -486,5 +487,54 @@ it.effect("Auto picks the model for an idle thread, not a busy one or a slash co
     expect(yield* sendAuto(null)).toEqual(AUTO_PICK);
     expect(yield* sendAuto(RunId.make("run-active"))).toEqual(sentSelection);
     expect(yield* sendAuto(null, "/goal pause")).toEqual(sentSelection);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("Orchestrate tags or untags the thread before its message, and only on a change", () =>
+  Effect.gen(function* () {
+    const send = (orchestrate: boolean, tags: ReadonlyArray<string>) => {
+      const captured: OrchestrationV2ServerCommand[] = [];
+      return dispatchCommand({
+        type: "message.dispatch",
+        commandId: CommandId.make(`send-orchestrate-${orchestrate}-${tags.join(",")}`),
+        threadId: ThreadId.make("thread-orchestrate"),
+        messageId: MessageId.make("message-orchestrate"),
+        text: "Research reels, then write a script",
+        attachments: [],
+        orchestrate,
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      }).pipe(
+        Effect.provide(
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            dispatch: layerFailingDispatchHandler(captured),
+            // Only the tags are read.
+            getThreadShell: () =>
+              Effect.succeed({ tags } as unknown as NonNullable<
+                Effect.Success<
+                  ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadShell"]>
+                >
+              >),
+          }),
+        ),
+        Effect.result,
+        Effect.map(() =>
+          captured.map((command) => {
+            if (command.type === "message.dispatch") {
+              expect("orchestrate" in command).toBe(false);
+              return "message";
+            }
+            return command.type === "thread.tag.set"
+              ? `${command.tagged ? "tag" : "untag"} ${command.tag}`
+              : command.type;
+          }),
+        ),
+      );
+    };
+    expect(yield* send(true, [])).toEqual([`tag ${ORCHESTRATE_TAG}`, "message"]);
+    expect(yield* send(true, [ORCHESTRATE_TAG])).toEqual(["message"]);
+    expect(yield* send(false, [ORCHESTRATE_TAG])).toEqual([`untag ${ORCHESTRATE_TAG}`, "message"]);
+    expect(yield* send(false, [])).toEqual(["message"]);
   }).pipe(Effect.provide(layerIntakeTest)),
 );

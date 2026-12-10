@@ -23,6 +23,28 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+/** The tightest usage window once it passes `fromPercent`, for an agent choosing where work goes. */
+export function usageLimitNote(
+  provider: ServerProvider | undefined,
+  now: number,
+  fromPercent = 75,
+): string | undefined {
+  const tightest = [...(provider?.usageLimits?.windows ?? [])]
+    .filter(
+      (window) =>
+        (window.usedPercent ?? 0) >= fromPercent &&
+        (!window.resetsAt ||
+          !Number.isFinite(Date.parse(window.resetsAt)) ||
+          Date.parse(window.resetsAt) > now),
+    )
+    .sort((a, b) => b.usedPercent - a.usedPercent)[0];
+  if (tightest === undefined) return undefined;
+  const resetsAt = tightest.resetsAt;
+  return tightest.usedPercent >= 100
+    ? `${tightest.label}: out${resetsAt ? ` until ${resetsAt}` : ""}`
+    : `${tightest.label}: ${Math.round(tightest.usedPercent)}% used${resetsAt ? `, resets ${resetsAt}` : ""}`;
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,

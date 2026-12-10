@@ -12,6 +12,7 @@ import {
   type OrchestrationV2TurnItem,
   isCompactionCommandMessage,
   parseGoalCommand,
+  ORCHESTRATE_TAG,
   PROJECT_CHAT_TAG,
   RunId,
   ThreadId,
@@ -55,7 +56,10 @@ import { deliverContextHandoffs, withInlineContext } from "./ContextHandoffDeliv
 import { withAgentMessageSender } from "./agentMessageSender.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { t3ProjectChatPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  t3OrchestratePrompt,
+  t3ProjectChatPrompt,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
@@ -758,8 +762,10 @@ export const layer: Layer.Layer<
         thread: Effect.succeed(projection.thread),
         getThread: projectionStore.getThread,
       });
-      const userText =
-        message.createdBy === "user" && projection.thread.tags?.includes(PROJECT_CHAT_TAG)
+      const tags = message.createdBy === "user" ? (projection.thread.tags ?? []) : [];
+      const userText = tags.includes(ORCHESTRATE_TAG)
+        ? t3OrchestratePrompt(sentText)
+        : tags.includes(PROJECT_CHAT_TAG)
           ? t3ProjectChatPrompt(sentText)
           : sentText;
       // Native goal commands go verbatim; handoff history waits a turn.

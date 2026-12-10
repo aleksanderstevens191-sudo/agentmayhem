@@ -4,6 +4,7 @@ import {
   CommandId,
   CheckpointId,
   CheckpointScopeId,
+  ORCHESTRATE_TAG,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CheckpointUnavailableError,
   WS_METHODS,
@@ -192,6 +193,8 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly modelSelection?: ModelSelection;
   /** Let the server pick the model and effort from this message when the thread is idle. */
   readonly autoModel?: boolean;
+  /** Turn Orchestrate on or off for the thread from this message on. */
+  readonly orchestrate?: boolean;
   readonly titleSeed?: string;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -784,6 +787,12 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
                 ? {}
                 : { branch: bootstrap.branch }),
             };
+    const launchTags = [
+      ...new Set([
+        ...(bootstrap?.tags ?? []),
+        ...(input.orchestrate === true ? [ORCHESTRATE_TAG] : []),
+      ]),
+    ];
     return yield* request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
       commandId,
       creationSource: input.creationSource ?? "web",
@@ -796,7 +805,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
       workspaceStrategy,
-      ...(bootstrap?.tags === undefined ? {} : { tags: bootstrap.tags }),
+      ...(launchTags.length === 0 ? {} : { tags: launchTags }),
       ...(bootstrap?.autoModel === true || input.autoModel === true ? { autoModel: true } : {}),
       initialMessage: {
         messageId: input.message.messageId,
@@ -829,6 +838,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         attachments,
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         ...(input.autoModel === true ? { autoModel: true } : {}),
+        ...(input.orchestrate === undefined ? {} : { orchestrate: input.orchestrate }),
         ...(input.sourceProposedPlan === undefined
           ? {}
           : { sourcePlanRef: input.sourceProposedPlan }),
@@ -860,6 +870,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       ...(input.titleSeed === undefined ? {} : { titleSeed: input.titleSeed }),
       ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
       ...(input.autoModel === true ? { autoModel: true } : {}),
+      ...(input.orchestrate === undefined ? {} : { orchestrate: input.orchestrate }),
       ...(input.sourceProposedPlan === undefined
         ? {}
         : { sourcePlanRef: input.sourceProposedPlan }),

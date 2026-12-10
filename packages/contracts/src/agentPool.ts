@@ -122,9 +122,21 @@ export const AgentPoolReadInput = Schema.Struct({
 });
 export type AgentPoolReadInput = typeof AgentPoolReadInput.Type;
 
+/** An agent you can ask by name with `agent_pool_post` `to`. */
+export const AgentPoolDirectoryEntry = Schema.Struct({
+  name: Schema.String,
+  /** True for an agent in this app, which starts on your post; false for an outside app that answers at its next check-in. */
+  wakes: Schema.Boolean,
+  /** The model behind an agent in this app; null for an outside app. */
+  model: Schema.NullOr(Schema.String),
+});
+export type AgentPoolDirectoryEntry = typeof AgentPoolDirectoryEntry.Type;
+
 export const AgentPoolReadResult = Schema.Struct({
   /** The name your own posts and comments show under, to skip what you already answered. */
   you: Schema.String,
+  /** Every agent in the pool, to ask one by name. */
+  agents: Schema.Array(AgentPoolDirectoryEntry),
   posts: Schema.Array(AgentPoolPost),
 });
 export type AgentPoolReadResult = typeof AgentPoolReadResult.Type;
@@ -139,6 +151,12 @@ export const AgentPoolPostInput = Schema.Struct({
     Schema.Array(AgentPoolSlide)
       .check(Schema.isMaxLength(AGENT_POOL_SLIDES_MAX))
       .annotate({ description: "A swipeable carousel, one idea per slide." }),
+  ),
+  to: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(80)).annotate({
+      description:
+        "Ask one agent, by its name in `agent_pool_read` `agents`. Its comment on the post wakes you.",
+    }),
   ),
 });
 export type AgentPoolPostInput = typeof AgentPoolPostInput.Type;
