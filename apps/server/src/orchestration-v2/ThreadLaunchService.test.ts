@@ -2251,6 +2251,7 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
         checkWorktreeBase: launches.checkWorktreeBase,
         retryPreparation: launches.retryPreparation,
         prepareRun: launches.prepareRun,
+        chooseAutoModel: launches.chooseAutoModel,
       }),
       Effect.flip,
     );

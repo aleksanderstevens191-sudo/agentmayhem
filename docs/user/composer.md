@@ -128,13 +128,14 @@ Leaving reasoning level or service tier unset uses the provider's own configurat
 
 ## Auto model
 
-Turn on **Auto** at the bottom of the model menu on a new thread, and the first
-message picks the model and reasoning effort: a fast model for quick questions, a
-stronger one with more effort for hard work. It chooses among the providers you
-are signed in to, skipping any that hit a usage limit. Your text generation model
-makes the choice, and the thread then shows the model it picked. Picking a model
-by hand turns Auto off. Auto stays on for new threads on this device until you
-turn it off. Web and desktop only.
+Turn on **Auto** at the bottom of the model menu, and each message you send picks
+the model and reasoning effort: a fast model for quick questions, a stronger one
+with more effort for hard work. It works on new threads and on threads that
+already ran. A message sent while the agent is still working keeps the current
+model. It chooses among the providers you are signed in to, skipping any that hit
+a usage limit. Your text generation model makes the choice, and the thread then
+shows the model it picked. Picking a model by hand turns Auto off. Auto stays on
+for this device until you turn it off. Web and desktop only.
 
 ## Quote an assistant response
 
