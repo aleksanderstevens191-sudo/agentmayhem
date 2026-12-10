@@ -797,7 +797,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.tags === undefined ? {} : { tags: bootstrap.tags }),
-      ...(bootstrap?.autoModel === true ? { autoModel: true } : {}),
+      ...(bootstrap?.autoModel === true || input.autoModel === true ? { autoModel: true } : {}),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

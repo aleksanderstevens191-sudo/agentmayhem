@@ -441,17 +441,17 @@ it.effect("sends a guest message with the guest's files, never ones the client n
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
-it.effect("Auto picks the model for a send to an idle thread and leaves a busy one alone", () =>
+it.effect("Auto picks the model for an idle thread, not a busy one or a slash command", () =>
   Effect.gen(function* () {
     const sentSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-terra" };
-    const sendAuto = (activeRunId: RunId | null) => {
+    const sendAuto = (activeRunId: RunId | null, text = "Refactor the settings page") => {
       const captured: OrchestrationV2ServerCommand[] = [];
       return dispatchCommand({
         type: "message.dispatch",
-        commandId: CommandId.make(`send-auto-${activeRunId ?? "idle"}`),
+        commandId: CommandId.make(`send-auto-${activeRunId ?? "idle"}-${text}`),
         threadId: ThreadId.make("thread-auto"),
         messageId: MessageId.make("message-auto"),
-        text: "Refactor the settings page",
+        text,
         attachments: [],
         modelSelection: sentSelection,
         autoModel: true,
@@ -485,5 +485,6 @@ it.effect("Auto picks the model for a send to an idle thread and leaves a busy o
     };
     expect(yield* sendAuto(null)).toEqual(AUTO_PICK);
     expect(yield* sendAuto(RunId.make("run-active"))).toEqual(sentSelection);
+    expect(yield* sendAuto(null, "/goal pause")).toEqual(sentSelection);
   }).pipe(Effect.provide(layerIntakeTest)),
 );

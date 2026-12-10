@@ -83,12 +83,14 @@ const withGuestAttachments = Effect.fn("ThreadMessageIntake.withGuestAttachments
   return { ...command, attachments: message?.attachments ?? [] };
 });
 
-/** An Auto send to an idle thread gets the model and effort Auto picks; a busy thread keeps its own. */
+/** An Auto send to an idle thread gets the model and effort Auto picks; a busy thread or a slash command keeps its own. */
 const withAutoModel = Effect.fn("ThreadMessageIntake.withAutoModel")(function* (
   command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
 ) {
   if (command.autoModel !== true) return command;
   const { autoModel: _autoModel, ...sent } = command;
+  // Slash commands such as `/goal pause` belong to the thread's current provider.
+  if (command.text.trimStart().startsWith("/")) return sent;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const shell = yield* threads
     .getThreadShell(command.threadId)
