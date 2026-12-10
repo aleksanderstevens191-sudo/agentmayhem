@@ -660,7 +660,8 @@ function ProjectFilesSection({ group }: { readonly group: SidebarProjectSnapshot
   const { entries, pending, failed } = useProjectFolderDetails(group);
   const {
     pinned,
-    setPinned,
+    pin: pinFile,
+    unpin: unpinFile,
     canWrite: canPin,
   } = useProjectInstructionsFile(group.environmentId, group.workspaceRoot);
   const { upload } = useUploadProjectFiles();
@@ -681,9 +682,9 @@ function ProjectFilesSection({ group }: { readonly group: SidebarProjectSnapshot
     setUploading(false);
   };
   const pin = (path: string) => {
-    if (!pinned.includes(path)) void setPinned([...pinned, path]);
+    if (!pinned.includes(path)) void pinFile(path);
   };
-  const unpin = (path: string) => void setPinned(pinned.filter((entry) => entry !== path));
+  const unpin = (path: string) => void unpinFile(path);
   const needle = query.trim().toLowerCase();
   const visible = sortProjectFiles(
     entries.filter(
@@ -888,7 +889,7 @@ export function ProjectPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
   const thread = threads.find(
     (entry) => entry.environmentId === threadRef.environmentId && entry.id === threadRef.threadId,
   );
-  const group =
+  const logical =
     thread === undefined
       ? undefined
       : groups.find((entry) =>
@@ -897,6 +898,19 @@ export function ProjectPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
               ref.environmentId === thread.environmentId && ref.projectId === thread.projectId,
           ),
         );
+  const member = logical?.memberProjects.find(
+    (entry) => entry.environmentId === thread?.environmentId && entry.id === thread?.projectId,
+  );
+  // Files, pins and uploads belong to this thread's own copy of a grouped project.
+  const group =
+    logical === undefined || member === undefined
+      ? logical
+      : {
+          ...logical,
+          environmentId: member.environmentId,
+          id: member.id,
+          workspaceRoot: member.workspaceRoot,
+        };
   return (
     <ScrollArea className="h-full min-h-0">
       {group === undefined ? (

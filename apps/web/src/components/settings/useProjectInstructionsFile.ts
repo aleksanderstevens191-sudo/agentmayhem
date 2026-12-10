@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
@@ -33,11 +34,21 @@ export function useProjectInstructionsFile(environmentId: EnvironmentId, cwd: st
   const tooLong = loaded?.truncated === true;
   const ready = canWrite && !tooLong && loaded !== undefined;
 
-  const write = async (contents: string) => {
+  const readInput = { cwd, relativePath: INSTRUCTIONS_FILE, allowMissing: true } as const;
+  // Each change merges into the file as it is now, so a pin and an edit never undo each other.
+  const update = async (
+    change: (current: ReturnType<typeof splitPinnedFiles>) => string,
+  ): Promise<void> => {
+    const latest = await readFile({ environmentId, input: readInput });
+    if (latest._tag === "Failure" || latest.value.truncated === true) return;
+    const contents = change(
+      splitPinnedFiles(latest.value.exists === false ? "" : latest.value.contents),
+    );
     const written = await writeFile({
       environmentId,
       input: { cwd, relativePath: INSTRUCTIONS_FILE, contents },
     });
+    appAtomRegistry.refresh(projectEnvironment.readFile({ environmentId, input: readInput }));
     if (written._tag === "Failure" || !contents) return;
     const claude = await readFile({
       environmentId,
@@ -58,8 +69,19 @@ export function useProjectInstructionsFile(environmentId: EnvironmentId, cwd: st
     tooLong,
     canWrite,
     saveInstructions: (next: string) =>
-      ready ? write(joinPinnedFiles(next, pinned)) : Promise.resolve(),
-    setPinned: (next: ReadonlyArray<string>) =>
-      ready ? write(joinPinnedFiles(instructions, next)) : Promise.resolve(),
+      ready ? update((current) => joinPinnedFiles(next, current.pinned)) : Promise.resolve(),
+    pin: (path: string) =>
+      ready
+        ? update((current) => joinPinnedFiles(current.instructions, [...current.pinned, path]))
+        : Promise.resolve(),
+    unpin: (path: string) =>
+      ready
+        ? update((current) =>
+            joinPinnedFiles(
+              current.instructions,
+              current.pinned.filter((entry) => entry !== path),
+            ),
+          )
+        : Promise.resolve(),
   };
 }
