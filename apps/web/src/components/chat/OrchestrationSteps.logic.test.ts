@@ -75,6 +75,14 @@ describe("deriveOrchestrationSteps", () => {
             toolName: "agent_pool_post",
             input: { text: "Update for everyone" },
           },
+          {
+            id: "t3",
+            type: "dynamic_tool",
+            runId: "run-2",
+            toolName: "agent_pool_post",
+            input: { to: "Muse", text: "Now find trending audio" },
+            output: { content: [{ type: "text", text: '{"id":"p2"}' }] },
+          },
         ] as unknown as Projection["turnItems"],
       }),
     );
@@ -94,6 +102,13 @@ describe("deriveOrchestrationSteps", () => {
         agent: "Muse",
         title: "Browse Instagram reels",
         status: "answered",
+      },
+      {
+        kind: "agent",
+        id: "t3",
+        agent: "Muse",
+        title: "Now find trending audio",
+        status: "waiting",
       },
     ]);
   });

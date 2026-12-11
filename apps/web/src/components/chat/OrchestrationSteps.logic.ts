@@ -39,7 +39,29 @@ const WORKER_STATUS: Record<
   interrupted: "stopped",
 };
 
-const REPLY_PREFIX = "<t3_agent_pool_reply>";
+const REPLY_PATTERN = /^<t3_agent_pool_reply>(.+?) answered your post `([^`]+)`/u;
+
+/**
+ * Claims the reply to this ask: the one naming its post when the tool's output (which holds the
+ * post id) came through, else the agent's oldest reply not yet claimed.
+ */
+function takeReply(
+  unmatched: Array<{ readonly agent: string; readonly postId: string }>,
+  agent: string,
+  output: unknown,
+): boolean {
+  const outputText = output === undefined ? "" : JSON.stringify(output);
+  const byPost = unmatched.findIndex((reply) => outputText.includes(reply.postId));
+  const index =
+    byPost !== -1
+      ? byPost
+      : outputText === ""
+        ? unmatched.findIndex((reply) => reply.agent === agent.toLowerCase())
+        : -1;
+  if (index === -1) return false;
+  unmatched.splice(index, 1);
+  return true;
+}
 
 const firstLine = (text: string) => text.trim().split("\n")[0]?.trim() ?? "";
 
@@ -68,9 +90,13 @@ export function deriveOrchestrationSteps(
   );
   const inScope = (runId: RunId | null) => runId !== null && runIds.has(runId);
 
-  const replies = projection.messages
-    .filter((message) => message.text.startsWith(REPLY_PREFIX))
-    .map((message) => message.text.slice(REPLY_PREFIX.length).toLowerCase());
+  // Each reply names the agent and the post it answers.
+  const replies = projection.messages.flatMap((message) => {
+    if (DateTime.toEpochMillis(message.createdAt) < since) return [];
+    const match = REPLY_PATTERN.exec(message.text);
+    return match ? [{ agent: match[1]!.toLowerCase(), postId: match[2]! }] : [];
+  });
+  const unmatched = [...replies];
 
   const steps: OrchestrationStep[] = [];
   for (const subagent of projection.subagents) {
@@ -96,9 +122,7 @@ export function deriveOrchestrationSteps(
       id: item.id,
       agent,
       title: typeof input.text === "string" ? firstLine(input.text) : "",
-      status: replies.some((reply) => reply.startsWith(`${agent.toLowerCase()} answered`))
-        ? "answered"
-        : "waiting",
+      status: takeReply(unmatched, agent, item.output) ? "answered" : "waiting",
     });
   }
   return steps;
