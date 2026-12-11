@@ -19,6 +19,7 @@ import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as ScratchRepository from "../../../project/ScratchRepository.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
@@ -403,6 +404,30 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         type: "project.delete",
         commandId: yield* newCommandId(),
       }).pipe(Effect.mapError(projectFailure));
+    }),
+  ),
+  t3_repository_create: McpToolAccess.writesEnvironment((input) =>
+    Effect.gen(function* () {
+      const { caller } = yield* readCaller();
+      if (caller === undefined)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Only an agent in a No project thread can make a repository for it.",
+        });
+      const scratchRepository = yield* ScratchRepository.ScratchRepository;
+      const { project, ...result } = yield* scratchRepository
+        .create({
+          threadId: caller.id,
+          repository: input.repository,
+          visibility: input.visibility ?? "private",
+        })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.reason }),
+          ),
+        );
+      return { ...result, ...project };
     }),
   ),
   t3_project_clone: McpToolAccess.writesEnvironment(

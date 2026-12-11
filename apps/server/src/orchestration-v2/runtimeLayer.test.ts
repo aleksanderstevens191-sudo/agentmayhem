@@ -9609,6 +9609,89 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
     }),
   );
 
+  it.effect("moves its own busy thread once that turn and work queued behind it end", () =>
+    Effect.gen(function* () {
+      const promotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const { folder, createThread } = yield* setup("own-turn");
+      const threadId = yield* createThread("agent", folder);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("promotion-own-turn-message"),
+        threadId,
+        messageId: MessageId.make("promotion-own-turn-message"),
+        text: "Actually, make a repo for this.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0];
+      if (run === undefined) return yield* Effect.die(new Error("Run missing."));
+      const moved = yield* orchestrator
+        .streamStoredEventsFrom({
+          threadId,
+          afterSequence: 0,
+          eventType: "thread.metadata-updated",
+        })
+        .pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "thread.metadata-updated" &&
+              event.payload.projectId !== SCRATCH_PROJECT_ID,
+          ),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+
+      assert.deepEqual(yield* promotion.promoteWhenTurnEnds({ threadId }), {
+        movesWhenTurnEnds: true,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("promotion-own-turn-follow-up"),
+        threadId,
+        messageId: MessageId.make("promotion-own-turn-follow-up"),
+        text: "And add a README.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const complete = Effect.fn(function* (ordinal: number) {
+        const current = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (candidate) => candidate.ordinal === ordinal,
+        );
+        if (current === undefined) return yield* Effect.die(new Error("Run missing."));
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          commandId: CommandId.make(`promotion-own-turn-completed-${ordinal}`),
+          events: [
+            {
+              id: EventId.make(`promotion-own-turn-completed-${ordinal}`),
+              type: "run.updated",
+              threadId,
+              runId: current.id,
+              occurredAt: now,
+              payload: { ...current, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+      });
+      yield* complete(run.ordinal);
+      assert.equal((yield* shellOf(threadId))?.projectId, SCRATCH_PROJECT_ID);
+      yield* complete(run.ordinal + 1);
+      yield* Fiber.join(moved);
+
+      const shell = yield* shellOf(threadId);
+      assert.notEqual(shell?.projectId, SCRATCH_PROJECT_ID);
+      assert.isNull(shell?.worktreePath);
+    }),
+  );
+
   it.effect("finishes a partial move from either thread", () =>
     Effect.gen(function* () {
       const promotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;

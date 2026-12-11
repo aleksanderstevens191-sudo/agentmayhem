@@ -549,6 +549,7 @@ function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction)
     case "project-update":
     case "project-delete":
     case "project-clone":
+    case "repository-create":
     case "environment-update":
     case "attachment-prepare":
     case "attachment-discard":

@@ -200,7 +200,7 @@ function namedProjectReadme(name: string): string {
   ].join("\n");
 }
 
-function describeCommitFailure(stderr: string): string {
+export function describeCommitFailure(stderr: string): string {
   if (/identity unknown|tell me who you are|no (name|email) was given/i.test(stderr)) {
     return "Git has no name or email on this machine. Set user.name and user.email, then commit.";
   }

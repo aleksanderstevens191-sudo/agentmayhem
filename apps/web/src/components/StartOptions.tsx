@@ -1,11 +1,19 @@
-import { FolderKanbanIcon, FolderOpenIcon, GitBranchIcon } from "lucide-react";
+import {
+  FolderKanbanIcon,
+  FolderOpenIcon,
+  GitBranchIcon,
+  MessageSquareDashedIcon,
+} from "lucide-react";
 
 import { openCommandPalette } from "../commandPaletteBus";
 import { openNewProjectDialog } from "./projectsHome/NewProjectDialog";
 import { Button } from "./ui/button";
 
-/** The three ways into new work: a folder, a cloned repository, or a project with its own chat. */
-export function StartOptions() {
+/**
+ * The ways into new work: a folder, a cloned repository, a project with its own chat,
+ * or no repository at all, which the agent can turn into one later.
+ */
+export function StartOptions(props: { readonly onNoRepository?: (() => void) | undefined }) {
   const options = [
     {
       label: "Folder",
@@ -19,6 +27,16 @@ export function StartOptions() {
       icon: GitBranchIcon,
       run: () => openCommandPalette({ open: "add-project", start: "repository" }),
     },
+    ...(props.onNoRepository
+      ? [
+          {
+            label: "No repository",
+            hint: "A quick session in its own folder. Ask the agent to make a repo for it any time.",
+            icon: MessageSquareDashedIcon,
+            run: props.onNoRepository,
+          },
+        ]
+      : []),
     {
       label: "Project",
       hint: "Name it, add files, and run several threads from a project chat",

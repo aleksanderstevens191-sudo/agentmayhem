@@ -349,6 +349,9 @@ export function summarizeT3ToolCalls(
         quantity(countEntities(entityIds("cwd")), "repository", "repositories"),
       );
       break;
+    case "repository-create":
+      label = phrase("Created", "create", quantity(selected.length, "repository", "repositories"));
+      break;
     case "environment-read":
       label = phrase("Checked", "check", `environment preferences ${times}`);
       break;

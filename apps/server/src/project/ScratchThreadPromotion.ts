@@ -2,6 +2,7 @@ import {
   CommandId,
   type OrchestrationV2ThreadShell,
   ProjectId,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -41,8 +42,24 @@ export class ScratchThreadPromotion extends Context.Service<
     readonly promote: (input: {
       readonly threadId: ThreadId;
     }) => Effect.Effect<{ readonly projectId: ProjectId }, ScratchThreadPromotionError>;
+    /** The folder `promote` would turn into a project; fails like `promote` for any other thread. */
+    readonly folderOf: (input: {
+      readonly threadId: ThreadId;
+    }) => Effect.Effect<string, ScratchThreadPromotionError>;
+    /**
+     * `promote`, but a thread whose own turn is running moves once that turn ends,
+     * so its agent can ask for the move mid-turn.
+     */
+    readonly promoteWhenTurnEnds: (input: {
+      readonly threadId: ThreadId;
+    }) => Effect.Effect<
+      { readonly projectId: ProjectId } | { readonly movesWhenTurnEnds: true },
+      ScratchThreadPromotionError
+    >;
   }
 >()("t3/project/ScratchThreadPromotion") {}
+
+const TURN_END_WAIT_MS = 24 * 60 * 60 * 1_000;
 
 const make = Effect.gen(function* () {
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -50,6 +67,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const random = yield* SecureRandom.SecureRandom;
+  const layerScope = yield* Effect.scope;
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
   const realPath = (folder: string) =>
@@ -58,10 +76,8 @@ const make = Effect.gen(function* () {
   const fail = (reason: string) => (cause: unknown) =>
     new ScratchThreadPromotionError({ reason, cause });
 
-  const promote: ScratchThreadPromotion["Service"]["promote"] = Effect.fn(
-    "ScratchThreadPromotion.promote",
-  )(function* (input) {
-    const thread = yield* threads.getThreadShell(input.threadId).pipe(
+  const resolve = Effect.fn("ScratchThreadPromotion.resolve")(function* (threadId: ThreadId) {
+    const thread = yield* threads.getThreadShell(threadId).pipe(
       Effect.mapError(fail("Could not read the thread.")),
       Effect.filterOrFail(
         (shell) => shell !== null,
@@ -87,6 +103,19 @@ const make = Effect.gen(function* () {
         reason: "Only a No project thread with its own folder can become a project.",
       });
     }
+    return { thread, folder, isScratch };
+  });
+
+  const folderOf: ScratchThreadPromotion["Service"]["folderOf"] = Effect.fn(
+    "ScratchThreadPromotion.folderOf",
+  )(function* (input) {
+    return (yield* resolve(input.threadId)).folder;
+  });
+
+  const promote: ScratchThreadPromotion["Service"]["promote"] = Effect.fn(
+    "ScratchThreadPromotion.promote",
+  )(function* (input) {
+    const { thread, folder, isScratch } = yield* resolve(input.threadId);
 
     const snapshot = yield* Effect.flatten(
       threads.readShellSnapshot({ worktreePath: folder }),
@@ -157,7 +186,45 @@ const make = Effect.gen(function* () {
       );
   });
 
-  return ScratchThreadPromotion.of({ promote });
+  const promoteWhenTurnEnds: ScratchThreadPromotion["Service"]["promoteWhenTurnEnds"] = Effect.fn(
+    "ScratchThreadPromotion.promoteWhenTurnEnds",
+  )(function* (input) {
+    const { thread } = yield* resolve(input.threadId);
+    if (thread.activeRunId === null) return yield* promote(input);
+    // Work queued behind this turn keeps the thread busy; wait it out too, then move.
+    const moveWhenIdle = (runId?: RunId): Effect.Effect<void, ScratchThreadPromotionError> =>
+      threads
+        .waitForThread({
+          projectId: thread.projectId,
+          threadId: thread.id,
+          ...(runId === undefined ? {} : { runId }),
+          timeoutMs: TURN_END_WAIT_MS,
+        })
+        .pipe(
+          Effect.mapError(fail("Could not wait for the thread's turn to end.")),
+          Effect.flatMap(({ run, timedOut }) =>
+            run === null || timedOut ? Effect.void : promote(input),
+          ),
+          Effect.catchTags({
+            ScratchThreadPromotionError: (error) =>
+              threads
+                .getThreadRecords(thread.id, ["runs", "runtimeRequests"], { turnItemTypes: [] })
+                .pipe(
+                  Effect.mapError(fail("Could not read the thread.")),
+                  Effect.flatMap((records) =>
+                    threadHasUnfinishedWork(records) ? moveWhenIdle() : Effect.fail(error),
+                  ),
+                ),
+          }),
+        );
+    yield* moveWhenIdle(thread.activeRunId).pipe(
+      Effect.ignoreCause({ log: true }),
+      Effect.forkIn(layerScope),
+    );
+    return { movesWhenTurnEnds: true } as const;
+  });
+
+  return ScratchThreadPromotion.of({ promote, folderOf, promoteWhenTurnEnds });
 });
 
 export const layer = Layer.effect(ScratchThreadPromotion, make);

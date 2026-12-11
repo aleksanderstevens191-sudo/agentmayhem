@@ -19,6 +19,8 @@ import {
   OrchestratorMcpFailure,
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
+  SourceControlPublishRepositoryResult,
+  SourceControlRepositoryVisibility,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
 import * as DocumentText from "../../../provider/DocumentText.ts";
@@ -33,6 +35,7 @@ import { Tool, Toolkit } from "effect/ai";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as ScratchRepository from "../../../project/ScratchRepository.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
@@ -121,6 +124,27 @@ const ProjectCloneTool = Tool.make("t3_project_clone", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+const RepositoryCreateTool = Tool.make("t3_repository_create", {
+  ...shared,
+  description:
+    "User wants a repo for your No project thread: git init and first commit if needed, create it on GitHub (private by default), push; your thread moves into a project for it after your turn.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    repository: TrimmedNonEmptyString.annotate({
+      description: "`name` or `org/name`.",
+    }),
+    visibility: Schema.optional(SourceControlRepositoryVisibility),
+  }),
+  success: Schema.Struct({
+    ...SourceControlPublishRepositoryResult.fields,
+    commitError: Schema.optional(Schema.String),
+    projectId: Schema.optional(ProjectId),
+    movesWhenTurnEnds: Schema.optional(Schema.Boolean),
+  }),
+  dependencies: [...shared.dependencies, ScratchRepository.ScratchRepository],
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true);
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
   description:
@@ -186,4 +210,5 @@ export const ProjectToolkit = Toolkit.make(
   ProjectUpdateTool,
   ProjectDeleteTool,
   ProjectCloneTool,
+  RepositoryCreateTool,
 );
