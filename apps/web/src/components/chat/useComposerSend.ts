@@ -1261,7 +1261,9 @@ export function useComposerSend(input: ComposerSendInput) {
                       interactionMode: DEFAULT_INTERACTION_MODE,
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
-                      ...(getClientSettings().autoModel ? { autoModel: true } : {}),
+                      ...(getClientSettings().autoModel && !getClientSettings().orchestrate
+                        ? { autoModel: true }
+                        : {}),
                       createdAt: activeThread.createdAt,
                     },
                   }
@@ -1306,7 +1308,11 @@ export function useComposerSend(input: ComposerSendInput) {
             }),
           },
           modelSelection: ctxSelectedModelSelection,
-          ...(!isLocalDraftThread && getClientSettings().autoModel ? { autoModel: true } : {}),
+          ...(!isLocalDraftThread &&
+          getClientSettings().autoModel &&
+          !getClientSettings().orchestrate
+            ? { autoModel: true }
+            : {}),
           orchestrate: getClientSettings().orchestrate,
           titleSeed: title,
           runtimeMode,

@@ -150,9 +150,14 @@ done, the agent replies with the combined result.
 
 It avoids providers that are out of usage and prefers ones with room left. An
 outside app such as Muse or Grok Bot can't be woken, so a step given to one waits
-for that app's next check-in, which the agent tells you about. Pair it with
-**Auto** to let Auto pick the model that does the orchestrating. Orchestrate
-stays on for this device until you turn it off. Web and desktop only.
+for that app's next check-in, which the agent tells you about.
+
+While it works, a card above the composer lists each step, the model or agent
+on it, and whether it is working, done or waiting for a reply. Click a worker to
+open its thread. Orchestrate and **Auto** are one or the other, since the
+orchestrating agent already picks a model for each step: turning one on turns
+the other off. Orchestrate stays on for this device until you turn it off. Web
+and desktop only.
 
 ## Quote an assistant response
 

@@ -47,7 +47,11 @@ import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
-import { PROJECT_CHAT_TAG, type UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import {
+  ORCHESTRATE_TAG,
+  PROJECT_CHAT_TAG,
+  type UsageLimitSourceSnapshots,
+} from "@t3tools/contracts";
 import { useProjectChatPanel } from "./projectsHome/useProjectChatPanel";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
@@ -286,6 +290,8 @@ import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
+import { OrchestrationSteps } from "./chat/OrchestrationSteps";
+import { deriveOrchestrationSteps } from "./chat/OrchestrationSteps.logic";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
@@ -2011,6 +2017,10 @@ export default function ChatView(props: ChatViewProps) {
       )
     : linkedThreadPullRequestKey;
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
+  const orchestrationSteps =
+    serverProjection !== null && serverThreadShell?.source.tags?.includes(ORCHESTRATE_TAG) === true
+      ? deriveOrchestrationSteps(serverProjection)
+      : [];
   useProjectChatPanel(
     isServerThread && !embedded ? activeThreadRef : null,
     serverThreadShell?.source.tags?.includes(PROJECT_CHAT_TAG) === true,
@@ -3559,6 +3569,11 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    <OrchestrationSteps
+                      environmentId={environmentId}
+                      steps={orchestrationSteps}
+                      providers={providerInstanceEntries}
+                    />
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
