@@ -148,8 +148,9 @@ export function ComposerControlsBar(props: {
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
   const autoModelSetting = useClientSettings((settings) => settings.autoModel);
   const autoModelApplies = multipleModelSelections === null;
-  const autoModelOn = autoModelApplies && autoModelSetting;
   const orchestrateOn = useClientSettings((settings) => settings.orchestrate) && autoModelApplies;
+  // One or the other: Orchestrate's agent already picks a model for every step.
+  const autoModelOn = autoModelApplies && autoModelSetting && !orchestrateOn;
   const applyThreadModelPick = useApplyThreadModelPick();
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
   const traitsInput = resolveComposerTraitsInput({
@@ -247,7 +248,10 @@ export function ComposerControlsBar(props: {
             autoModelApplies
               ? {
                   on: autoModelOn,
-                  onChange: (on) => void updateClientSettings({ autoModel: on }),
+                  onChange: (on) =>
+                    void updateClientSettings(
+                      on ? { autoModel: true, orchestrate: false } : { autoModel: false },
+                    ),
                 }
               : undefined
           }
@@ -255,7 +259,10 @@ export function ComposerControlsBar(props: {
             autoModelApplies
               ? {
                   on: orchestrateOn,
-                  onChange: (on) => void updateClientSettings({ orchestrate: on }),
+                  onChange: (on) =>
+                    void updateClientSettings(
+                      on ? { orchestrate: true, autoModel: false } : { orchestrate: false },
+                    ),
                 }
               : undefined
           }
