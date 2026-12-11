@@ -127,11 +127,11 @@ const ProjectCloneTool = Tool.make("t3_project_clone", {
 const RepositoryCreateTool = Tool.make("t3_repository_create", {
   ...shared,
   description:
-    "When the user wants a repo for work in your No project thread: makes your folder a git repo with a first commit if needed, creates the GitHub repository, pushes, and moves your thread into a new project for it when your turn ends. Private unless asked.",
+    "User wants a repo for your No project thread: git init and first commit if needed, create it on GitHub (private by default), push; your thread moves into a project for it after your turn.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     repository: TrimmedNonEmptyString.annotate({
-      description: "Name, or `owner/name` for an organization.",
+      description: "`name` or `org/name`.",
     }),
     visibility: Schema.optional(SourceControlRepositoryVisibility),
   }),

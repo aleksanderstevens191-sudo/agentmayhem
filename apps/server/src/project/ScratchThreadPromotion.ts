@@ -2,6 +2,7 @@ import {
   CommandId,
   type OrchestrationV2ThreadShell,
   ProjectId,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -190,18 +191,36 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     const { thread } = yield* resolve(input.threadId);
     if (thread.activeRunId === null) return yield* promote(input);
-    yield* threads
-      .waitForThread({
-        projectId: thread.projectId,
-        threadId: thread.id,
-        runId: thread.activeRunId,
-        timeoutMs: TURN_END_WAIT_MS,
-      })
-      .pipe(
-        Effect.flatMap(({ run }) => (run === null ? Effect.void : promote(input))),
-        Effect.ignoreCause({ log: true }),
-        Effect.forkIn(layerScope),
-      );
+    // Work queued behind this turn keeps the thread busy; wait it out too, then move.
+    const moveWhenIdle = (runId?: RunId): Effect.Effect<void, ScratchThreadPromotionError> =>
+      threads
+        .waitForThread({
+          projectId: thread.projectId,
+          threadId: thread.id,
+          ...(runId === undefined ? {} : { runId }),
+          timeoutMs: TURN_END_WAIT_MS,
+        })
+        .pipe(
+          Effect.mapError(fail("Could not wait for the thread's turn to end.")),
+          Effect.flatMap(({ run, timedOut }) =>
+            run === null || timedOut ? Effect.void : promote(input),
+          ),
+          Effect.catchTags({
+            ScratchThreadPromotionError: (error) =>
+              threads
+                .getThreadRecords(thread.id, ["runs", "runtimeRequests"], { turnItemTypes: [] })
+                .pipe(
+                  Effect.mapError(fail("Could not read the thread.")),
+                  Effect.flatMap((records) =>
+                    threadHasUnfinishedWork(records) ? moveWhenIdle() : Effect.fail(error),
+                  ),
+                ),
+          }),
+        );
+    yield* moveWhenIdle(thread.activeRunId).pipe(
+      Effect.ignoreCause({ log: true }),
+      Effect.forkIn(layerScope),
+    );
     return { movesWhenTurnEnds: true } as const;
   });
 

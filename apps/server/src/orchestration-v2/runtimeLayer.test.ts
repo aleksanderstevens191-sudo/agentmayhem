@@ -9609,7 +9609,7 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
     }),
   );
 
-  it.effect("moves its own busy thread once that turn ends", () =>
+  it.effect("moves its own busy thread once that turn and work queued behind it end", () =>
     Effect.gen(function* () {
       const promotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -9649,22 +9649,41 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       assert.deepEqual(yield* promotion.promoteWhenTurnEnds({ threadId }), {
         movesWhenTurnEnds: true,
       });
-      assert.equal((yield* shellOf(threadId))?.projectId, SCRATCH_PROJECT_ID);
-
-      const now = yield* DateTime.now;
-      yield* eventSink.write({
-        commandId: CommandId.make("promotion-own-turn-completed"),
-        events: [
-          {
-            id: EventId.make("promotion-own-turn-completed"),
-            type: "run.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: { ...run, status: "completed", startedAt: now, completedAt: now },
-          },
-        ],
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("promotion-own-turn-follow-up"),
+        threadId,
+        messageId: MessageId.make("promotion-own-turn-follow-up"),
+        text: "And add a README.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "queue_after_active" },
       });
+      const complete = Effect.fn(function* (ordinal: number) {
+        const current = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (candidate) => candidate.ordinal === ordinal,
+        );
+        if (current === undefined) return yield* Effect.die(new Error("Run missing."));
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          commandId: CommandId.make(`promotion-own-turn-completed-${ordinal}`),
+          events: [
+            {
+              id: EventId.make(`promotion-own-turn-completed-${ordinal}`),
+              type: "run.updated",
+              threadId,
+              runId: current.id,
+              occurredAt: now,
+              payload: { ...current, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+      });
+      yield* complete(run.ordinal);
+      assert.equal((yield* shellOf(threadId))?.projectId, SCRATCH_PROJECT_ID);
+      yield* complete(run.ordinal + 1);
       yield* Fiber.join(moved);
 
       const shell = yield* shellOf(threadId);
