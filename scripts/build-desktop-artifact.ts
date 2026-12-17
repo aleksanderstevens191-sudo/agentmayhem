@@ -63,6 +63,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 const DESKTOP_APP_ID = "com.agentmayhem.desktop";
+const MAC_BASE_ENTITLEMENTS_PATH = "apps/desktop/resources/entitlements.mac.plist";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -2874,11 +2875,13 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       // Unsigned builds still need an ad-hoc signature: renaming the bundle breaks
       // Electron's own, and Apple Silicon refuses to open the app as "damaged".
       ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : { identity: "-" }),
+      // electron-builder's default entitlements lack audio-input, which leaves
+      // hardened-runtime builds (ad-hoc ones included) with a silent microphone.
+      entitlements:
+        macPasskeySigning?.entitlementsPath ?? path.join(repoRoot, MAC_BASE_ENTITLEMENTS_PATH),
+      entitlementsInherit: path.join(repoRoot, MAC_BASE_ENTITLEMENTS_PATH),
       ...(macPasskeySigning
-        ? {
-            entitlements: macPasskeySigning.entitlementsPath,
-            provisioningProfile: macPasskeySigning.provisioningProfilePath,
-          }
+        ? { provisioningProfile: macPasskeySigning.provisioningProfilePath }
         : {}),
     };
   }

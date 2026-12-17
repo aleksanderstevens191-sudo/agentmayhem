@@ -82,6 +82,9 @@ jobs:
             mount="$RUNNER_TEMP/agentmayhem-dmg-$arch"
             hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
             codesign --verify --deep --strict --verbose=2 "$mount/AgentMayhem.app"
+            # Without this entitlement the hardened runtime gives the app a silent microphone.
+            entitlements="$(codesign -d --entitlements - "$mount/AgentMayhem.app" 2>&1)"
+            grep -q com.apple.security.device.audio-input <<<"$entitlements"
             test -f "$mount/AgentMayhem.app/Contents/Resources/app-update.yml"
             cpu="$arch"; [[ "$arch" == x64 ]] && cpu=x86_64
             lipo -archs "$mount/AgentMayhem.app/Contents/MacOS/AgentMayhem" | grep -qw "$cpu"
