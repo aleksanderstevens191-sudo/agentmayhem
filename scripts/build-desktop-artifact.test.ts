@@ -569,8 +569,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("declares Calendar access for hosted commands in macOS builds", () =>
+  it.effect("declares Calendar and microphone access in macOS builds", () =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
       for (const version of ["0.1.0", "0.1.1-nightly.20261019.1"]) {
         for (const signed of [false, true]) {
           const config = yield* createBuildConfig(
@@ -590,6 +591,13 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           ]) {
             assert.isString(mac.extendInfo[key], `${version}, signed=${signed}: ${key}`);
             assert.isNotEmpty(mac.extendInfo[key]);
+          }
+          const { entitlements, entitlementsInherit } = config.mac as Record<string, string>;
+          for (const file of [entitlements, entitlementsInherit]) {
+            assert.include(
+              yield* fs.readFileString(file),
+              "<key>com.apple.security.device.audio-input</key>",
+            );
           }
         }
       }
