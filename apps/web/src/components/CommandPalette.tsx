@@ -53,6 +53,7 @@ import {
   SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
+  type SourceControlRepositoryInfo,
 } from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -463,6 +464,9 @@ function OpenCommandPaletteDialog(props: {
   const lookupRepository = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
   });
+  const loadRepositories = useAtomQueryRunner(sourceControlEnvironment.repositories, {
+    reportFailure: false,
+  });
   const loadBrowsePath = useAtomQueryRunner(filesystemEnvironment.browse, {
     reportFailure: false,
     reportDefect: false,
@@ -532,6 +536,11 @@ function OpenCommandPaletteDialog(props: {
   );
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
+  const [accountRepositories, setAccountRepositories] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly source: AddProjectRemoteSource;
+    readonly repositories: ReadonlyArray<SourceControlRepositoryInfo>;
+  } | null>(null);
   const [newProjectFlow, setNewProjectFlow] = useState<{
     readonly environmentId: EnvironmentId;
     readonly sourcesEnvironmentId: EnvironmentId | null;
@@ -1012,6 +1021,13 @@ function OpenCommandPaletteDialog(props: {
   ): void => {
     setAddProjectEnvironmentId(environmentId);
     setAddProjectCloneFlow({ step: "repository", environmentId, source });
+    const provider = addProjectRemoteSourceProvider(source);
+    if (provider) {
+      void loadRepositories({ environmentId, input: { provider } }).then((result) => {
+        if (result._tag === "Failure") return;
+        setAccountRepositories({ environmentId, source, repositories: result.value });
+      });
+    }
     pushPaletteView({
       addonIcon: remoteProjectSourceIcon(source, ADDON_ICON_CLASS),
       groups: [],
@@ -2127,6 +2143,27 @@ function OpenCommandPaletteDialog(props: {
     );
   }
 
+  function chooseCloneRepository(repository: SourceControlRepositoryInfo, repositoryInput: string) {
+    if (addProjectCloneFlow?.step !== "repository") return;
+    const remoteUrl = getDefaultCloneUrl(repository);
+    const destinationPath = getDefaultCloneDestination(
+      addProjectCloneFlow.environmentId,
+      remoteUrl,
+      repository.nameWithOwner,
+    );
+    setAddProjectCloneFlow({
+      step: "confirm",
+      environmentId: addProjectCloneFlow.environmentId,
+      source: addProjectCloneFlow.source,
+      repositoryInput,
+      repository,
+      remoteUrl,
+    });
+    setHighlightedItemValue(null);
+    setQuery(destinationPath);
+    setBrowseGeneration((generation) => generation + 1);
+  }
+
   async function submitAddProjectCloneFlow(destinationPathInput?: string): Promise<void> {
     if (!addProjectCloneFlow) {
       return;
@@ -2207,24 +2244,7 @@ function OpenCommandPaletteDialog(props: {
         }
         return;
       }
-      const repository = lookupResult.value;
-      const remoteUrl = getDefaultCloneUrl(repository);
-      const destinationPath = getDefaultCloneDestination(
-        addProjectCloneFlow.environmentId,
-        remoteUrl,
-        repository.nameWithOwner,
-      );
-      setAddProjectCloneFlow({
-        step: "confirm",
-        environmentId: addProjectCloneFlow.environmentId,
-        source: addProjectCloneFlow.source,
-        repositoryInput: rawRepository,
-        repository,
-        remoteUrl,
-      });
-      setHighlightedItemValue(null);
-      setQuery(destinationPath);
-      setBrowseGeneration((generation) => generation + 1);
+      chooseCloneRepository(lookupResult.value, rawRepository);
       return;
     }
 
@@ -2513,7 +2533,38 @@ function OpenCommandPaletteDialog(props: {
       ...(newProjectExistingGroup ? [newProjectExistingGroup] : []),
     ];
   } else if (addProjectCloneFlow?.step === "repository") {
-    displayedGroups = [];
+    const listed =
+      accountRepositories?.environmentId === addProjectCloneFlow.environmentId &&
+      accountRepositories.source === addProjectCloneFlow.source
+        ? accountRepositories.repositories
+        : [];
+    const needle = query.trim().toLowerCase();
+    const matches = listed.filter((repository) =>
+      repository.nameWithOwner.toLowerCase().includes(needle),
+    );
+    displayedGroups =
+      matches.length === 0
+        ? []
+        : [
+            {
+              value: "account-repositories",
+              label: "Your repositories",
+              items: matches.map((repository) => ({
+                kind: "action" as const,
+                value: `repo:${repository.nameWithOwner}`,
+                searchTerms: [repository.nameWithOwner],
+                title: repository.nameWithOwner,
+                description: repository.url,
+                icon: remoteProjectSourceIcon(addProjectCloneFlow.source, ITEM_ICON_CLASS),
+                keepOpen: true,
+                run: async () => {
+                  cloneLookupGeneration.current += 1;
+                  setIsRemoteProjectLookingUp(false);
+                  chooseCloneRepository(repository, repository.nameWithOwner);
+                },
+              })),
+            },
+          ];
   } else if (addProjectCloneFlow?.step === "confirm") {
     displayedGroups = relativePathNeedsActiveProject ? [] : cloneDestinationBrowseGroups;
   } else if (isBrowsing) {
@@ -2678,7 +2729,11 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
-    if (addProjectCloneFlow?.step === "repository" && event.key === "Enter") {
+    if (
+      addProjectCloneFlow?.step === "repository" &&
+      event.key === "Enter" &&
+      !highlightedItemValue?.startsWith("repo:")
+    ) {
       event.preventDefault();
       void submitAddProjectCloneFlow();
       return;

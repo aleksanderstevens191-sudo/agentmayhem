@@ -617,6 +617,34 @@ describe("GitHubSourceControlProvider writes", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("lists the signed-in account's repositories, most recently pushed first", () => {
+    const requests: Array<string> = [];
+    return Effect.gen(function* () {
+      const gh = yield* makeProvider({
+        rest: (input) =>
+          Effect.sync(() => {
+            requests.push(input.path);
+            return restResponse([
+              {
+                full_name: "me/notes",
+                html_url: "https://github.com/me/notes",
+                ssh_url: "git@github.com:me/notes.git",
+              },
+            ]);
+          }),
+      });
+      const repositories = yield* gh.listRepositories!({ cwd: "/repo" });
+      assert.deepStrictEqual(repositories, [
+        {
+          nameWithOwner: "me/notes",
+          url: "https://github.com/me/notes",
+          sshUrl: "git@github.com:me/notes.git",
+        },
+      ]);
+      assert.match(requests[0]!, /^user\/repos\?.*sort=pushed/);
+    });
+  });
+
   it.effect("looks up a bare repository name under the signed-in account on that host", () => {
     const requests: Array<string> = [];
     return Effect.gen(function* () {

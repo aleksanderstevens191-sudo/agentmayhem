@@ -385,6 +385,7 @@ const RawRepositorySchema = Schema.Struct({
   default_branch: Schema.optional(Schema.NullOr(Schema.String)),
 });
 const decodeRawRepository = decodeJsonResult(RawRepositorySchema);
+const decodeRawRepositoryList = decodeJsonResult(Schema.Array(RawRepositorySchema));
 
 function repositoryCloneUrls(
   raw: Schema.Schema.Type<typeof RawRepositorySchema>,
@@ -1123,6 +1124,22 @@ export const make = Effect.gen(function* () {
             }),
           ),
         ),
+    ),
+    listRepositories: Effect.fn("GitHubSourceControlProvider.listRepositories")(
+      function* (_input) {
+        const response = yield* rest({
+          host: (environment.GH_HOST ?? "github.com").toLowerCase(),
+          operation: "listRepositories",
+          path: "user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member",
+          allowReserve: true,
+        });
+        const decoded = decodeRawRepositoryList(response.body);
+        if (Result.isFailure(decoded)) {
+          return yield* failure("GitHub returned an invalid repository list.", decoded.failure);
+        }
+        return decoded.success.map(repositoryCloneUrls);
+      },
+      (effect, input) => effect.pipe(Effect.mapError(providerError("listRepositories", input.cwd))),
     ),
     createRepository: Effect.fn("GitHubSourceControlProvider.createRepository")(
       function* (input) {
