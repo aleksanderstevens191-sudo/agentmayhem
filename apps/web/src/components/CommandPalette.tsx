@@ -2558,6 +2558,8 @@ function OpenCommandPaletteDialog(props: {
                 icon: remoteProjectSourceIcon(addProjectCloneFlow.source, ITEM_ICON_CLASS),
                 keepOpen: true,
                 run: async () => {
+                  cloneLookupGeneration.current += 1;
+                  setIsRemoteProjectLookingUp(false);
                   chooseCloneRepository(repository, repository.nameWithOwner);
                 },
               })),
